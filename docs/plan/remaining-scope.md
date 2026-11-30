@@ -908,9 +908,12 @@ in 1.x minor releases.
    records 955 members, and `PublicAPI/net10.0` the .NET 10-only `CompileToAssembly`.
 9.3 **Docs for users**: a getting-started page for the 3.0 API, migration notes from `System.Xml.Xsl`, the
    divergences list, and the security defaults.
-9.4 **Release mechanics** are in place: a tag `v*` triggers `.github/workflows/release.yml`, which publishes
-   to nuget.org by trusted publishing after the owner approves the `nuget` environment deployment. Releases
-   so far are 0.1.0-alpha to 0.7.0-alpha. Only the owner approves deployments.
+9.4 **Release mechanics.** A version tag on main triggers the release workflow. The owner approves the
+   protected `nuget` deployment. Once the public NuGet payloads match the tagged build, the workflow creates
+   or completes the GitHub draft, verifies its assets and checksums, and publishes it. Stable releases are
+   eligible for **Latest**. Put release notes in `docs/releases/<version>.md`. If GitHub publication or
+   verification fails after NuGet succeeds, rerun the failed GitHub job using the same tag and build artifact.
+   Only the owner approves deployments. [Release workflow](../../.github/workflows/release.yml)
 
 
 
