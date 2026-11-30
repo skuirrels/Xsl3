@@ -1,6 +1,6 @@
 name: Release
 
-# Publishes the Xsl3, Xsl3.Cli and Xsl3.Build packages to nuget.org when a version tag is pushed: v0.1.0, v0.1.0-alpha, v1.2.3-beta.4, ...
+# Publishes the Xsl3, Xsl3.Cli and Xsl3.Build packages to NuGet and GitHub when a version tag is pushed: v0.1.0, v0.1.0-alpha, v1.2.3-beta.4, ...
 # The package version is the tag without its "v". nuget.org trusts this workflow file (trusted publishing), so no
 # API key is stored in the repository; set the variable NUGET_USER on the nuget environment to the nuget.org account name.
 
@@ -121,3 +121,31 @@ jobs:
             echo "::error::nuget.org refused:$failed"
             exit 1
           fi
+
+  # Only a successful, approved NuGet deployment can make the GitHub release public.
+  publish-github:
+    needs: [build, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      # Serialize Latest selection across version tags without replacing queued releases.
+      group: github-release
+      queue: max
+    permissions:
+      contents: write
+    env:
+      RELEASE_VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: packages
+          path: artifacts/packages
+      - name: Verify NuGet and publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 eng/publish-github-release.py --repository "$GITHUB_REPOSITORY" \
+            --tag "$GITHUB_REF_NAME" --packages artifacts/packages --notes "docs/releases/$RELEASE_VERSION.md"
