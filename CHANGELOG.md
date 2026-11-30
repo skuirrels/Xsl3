@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## [1.3.6](https://github.com/skuirrels/Xsl3/releases/tag/v1.3.6) — 2026-11-30
+
+- Preserve parsed DTD unparsed-entity declarations when XSLT 2.0+ copies a document node into a
+  compact tree. Copies keep their original system URI and public ID, including declarations in an
+  external DTD. Streaming remains experimental and opt-in under the original Phase 7 gates.
+
 ## [1.3.5](https://github.com/skuirrels/Xsl3/releases/tag/v1.3.5) — 2026-11-24
 
 - Document the timed Linux profiles and the remaining Phase 7 throughput gaps for identity,

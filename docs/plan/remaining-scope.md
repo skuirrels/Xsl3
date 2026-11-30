@@ -389,7 +389,7 @@ Some of the machinery exists internally, as thread-statics on `XmlQueryRuntime` 
    - the `backwards_compatibility` feature: 122 tests. The compatibility feature is required (§4.2), and
      SPEC §4.3 describes `XsltVersionMode.BackwardsCompatible`;
    - `inherit-namespaces="no"`;
-   - unparsed entities of temporary trees;
+   - unparsed entities of document copies made with `xsl:copy` and `xsl:copy-of` (implemented for compact trees in 1.3.6);
    - memoized functions (`new-each-time="no"`, `cache`);
    - the `xsl-stylesheet-processing-instruction` feature;
    - XML 1.1 input: .NET's `XmlReader` doesn't support it. *Decided (owner, 2026-10-22): unsupported for now

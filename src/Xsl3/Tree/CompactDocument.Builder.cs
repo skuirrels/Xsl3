@@ -152,7 +152,7 @@ namespace Xsl3.Tree
                 bool topLevelReader = reader.ReadState == ReadState.Initial;
                 // A caller may already have read past the DOCTYPE. Its declarations still
                 // belong to the reader, independently of the current event or schema types.
-                if (!topLevelReader && completeDtdIdentity) ReadDtdIdentity(reader, includeUndeclared: true);
+                if (!topLevelReader && completeDtdIdentity) ReadDtdDeclarations(reader, includeUndeclared: true);
                 // Xsl3: the elements the DTD declares with element-only content, and whether each open one is such.
                 HashSet<(string, string)>? elementOnly = null;
                 bool[] inElementOnly = System.Array.Empty<bool>();
@@ -289,15 +289,17 @@ namespace Xsl3.Tree
                                 elementOnly = declared;
                                 inElementOnly = new bool[16];
                             }
-                            ReadDtdIdentity(reader, includeUndeclared: completeDtdIdentity);
+                            ReadDtdDeclarations(reader, includeUndeclared: completeDtdIdentity);
                             break;
                     }
                 }
                 while (reader.Read());
             }
 
-            private void ReadDtdIdentity(XmlReader reader, bool includeUndeclared)
+            private void ReadDtdDeclarations(XmlReader reader, bool includeUndeclared)
             {
+                if (includeUndeclared && DtdInfoBridge.GetUnparsedEntities(reader) is { } entities)
+                    _doc.UnparsedEntities = (entities, null);
                 foreach (var (elementLocal, elementPrefix, attributeLocal, attributePrefix) in DtdInfoBridge.GetIdAttributes(reader, includeUndeclared))
                     (_idAttributes ??= new())[(elementLocal, elementPrefix)] = (attributeLocal, attributePrefix);
                 foreach (var (elementLocal, elementPrefix, attributeLocal, attributePrefix) in DtdInfoBridge.GetIdrefAttributes(reader, includeUndeclared))

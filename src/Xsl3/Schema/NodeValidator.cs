@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Xml;
 using System.Xml.Schema;
 using System.Xml.XPath;
+using Xsl3.Runtime;
 using Xsl3.Tree;
 using Xsl3.Xdm;
 
@@ -504,6 +505,8 @@ namespace Xsl3.Schema
         private static XPathNavigator Constructed(CompactDocument tree, XPathNavigator original)
         {
             tree._constructed = true;
+            if (original.NodeType == XPathNodeType.Root)
+                tree.UnparsedEntities = XsltLibrary.DocumentEntities(original);
             // (A copy of a constructed document has no document URI either.)
             tree.NoDocumentUri = original is CompactNavigator { Document.NoDocumentUri: true } || original is not CompactNavigator;
             return tree.CreateNavigator();

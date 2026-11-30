@@ -109,6 +109,10 @@ namespace Xsl3.Tree
         /// <summary>A constructed tree, which has no document URI (fn:document-uri of its root is empty).</summary>
         internal bool NoDocumentUri { get; set; }
 
+        // Xsl3: parsed declarations, or the original source URI for the existing resolver-based lookup.
+        // A constructed document with neither has an empty unparsed-entities property.
+        internal (IReadOnlyDictionary<string, (string SystemUri, string PublicId)>? Declarations, string? ResolverUri) UnparsedEntities;
+
         // Sequence normalization makes a new final result document. Its descendants take
         // the output URI as their base, with xml:base attributes applied by the URI accessor.
         internal void SetResultUri(string uri)

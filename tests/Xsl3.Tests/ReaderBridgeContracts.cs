@@ -49,6 +49,19 @@ internal static class ReaderBridgeContracts
         using (var input = new XmlTextReader(new StringReader("<doc/>")) { XmlResolver = null })
             Check(XmlReaderInternals.GetResolver(input) == null, "legacy reader explicit null resolver");
         Check(resolver.Reads == 2, "both copied readers must use the supplied resolver");
+
+        const string external = "<!DOCTYPE doc SYSTEM 'assets/external.dtd'><doc/>";
+        using (var reader = XmlReader.Create(new StringReader(external),
+            new XmlReaderSettings { XmlResolver = resolver, DtdProcessing = DtdProcessing.Parse },
+            "https://example.invalid/source.xml"))
+        {
+            var document = (Xsl3.Tree.CompactNavigator)Xsl3.Xdm.XdmNode.Load(reader).Item;
+            var entities = document.Document.UnparsedEntities.Declarations;
+            Check(entities != null && entities.TryGetValue("image", out var image)
+                && image == ("https://example.invalid/assets/image.png", "test-image"),
+                "unparsed entity metadata resolves against the declaring external DTD");
+            Check(resolver.Reads == 3, "unparsed entity metadata must not reopen the DTD or read the entity");
+        }
         return checks;
     }
 
@@ -70,10 +83,12 @@ internal static class ReaderBridgeContracts
         public override ICredentials? Credentials { set { } }
         public override object GetEntity(Uri uri, string? role, Type? type)
         {
-            if (uri.AbsoluteUri != "https://example.invalid/external.dtd")
+            if (uri.AbsoluteUri is not ("https://example.invalid/external.dtd" or "https://example.invalid/assets/external.dtd"))
                 throw new XmlException("Unexpected test resource: " + uri);
             Reads++;
-            return new MemoryStream(Encoding.UTF8.GetBytes("<!ELEMENT doc (#PCDATA)><!ENTITY word 'resolved'>"));
+            return new MemoryStream(Encoding.UTF8.GetBytes(
+                "<!ELEMENT doc (#PCDATA)><!ENTITY word 'resolved'>" +
+                "<!NOTATION png SYSTEM 'image/png'><!ENTITY image PUBLIC 'test-image' 'image.png' NDATA png>"));
         }
     }
 }

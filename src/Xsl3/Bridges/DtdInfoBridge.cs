@@ -8,12 +8,12 @@ using MS.Internal.Xml.Cache;
 namespace System.Xml
 {
     /// <summary>
-    /// Reads the DTD ID-attribute declarations from an <see cref="XmlReader"/>.
+    /// Reads DTD declarations from an <see cref="XmlReader"/>.
     /// </summary>
     /// <remarks>
     /// Upstream XPathDocument calls the internal <c>XmlReader.DtdInfo</c> property and walks the internal
-    /// <c>IDtdInfo</c> interface. Both live in System.Private.Xml, so they are reached by reflection here.
-    /// This runs at most once per loaded document that has a DOCTYPE. See docs/internals.md.
+    /// <c>IDtdInfo</c> interface. The bridge reads already parsed declarations from System.Private.Xml
+    /// through reflection. See docs/internals.md.
     /// </remarks>
     internal static class DtdInfoBridge
     {
@@ -150,6 +150,55 @@ namespace System.Xml
                 {
                     result.Add((name.Name, name.Namespace));
                 }
+            }
+            return result;
+        }
+
+        // Xsl3: inspect the declarations already read by the parser, without opening the document again.
+        private static readonly PropertyInfo? s_generalEntities = Type.GetType("System.Xml.Schema.SchemaInfo, System.Private.Xml")?
+            .GetProperty("GeneralEntities", BindingFlags.Instance | BindingFlags.NonPublic);
+        [DynamicallyAccessedMembers(Members)]
+        private static readonly Type? s_entityInfo = Type.GetType("System.Xml.IDtdEntityInfo, System.Private.Xml");
+
+        [DynamicDependency("get_DtdInfo", typeof(XmlReader))]
+        [DynamicDependency("get_GeneralEntities", "System.Xml.Schema.SchemaInfo", Asm)]
+        [DynamicDependency(Members, "System.Xml.IDtdEntityInfo", Asm)]
+        internal static IReadOnlyDictionary<string, (string SystemUri, string PublicId)>? GetUnparsedEntities(XmlReader reader)
+        {
+            while (reader is XmlWrappingReader wrapping)
+                reader = wrapping.InnerReader;
+
+            object? dtdInfo = s_dtdInfo?.GetValue(reader);
+            if (dtdInfo == null || s_entityInfo == null || s_generalEntities?.GetValue(dtdInfo) is not System.Collections.IDictionary declarations)
+                return null;
+
+            var result = new Dictionary<string, (string, string)>(StringComparer.Ordinal);
+            var name = s_entityInfo.GetProperty("Name")!;
+            var isUnparsed = s_entityInfo.GetProperty("IsUnparsedEntity")!;
+            var systemId = s_entityInfo.GetProperty("SystemId")!;
+            var publicId = s_entityInfo.GetProperty("PublicId")!;
+            var baseUri = s_entityInfo.GetProperty("BaseUriString")!;
+            var declaredUri = s_entityInfo.GetProperty("DeclaredUriString")!;
+            foreach (object declaration in declarations.Values)
+            {
+                if (isUnparsed.GetValue(declaration) is not true)
+                    continue;
+
+                string? system = (string?)systemId.GetValue(declaration);
+                string? declaredIn = (string?)baseUri.GetValue(declaration);
+                if (string.IsNullOrEmpty(declaredIn))
+                    declaredIn = (string?)declaredUri.GetValue(declaration);
+                if (string.IsNullOrEmpty(declaredIn))
+                    declaredIn = reader.BaseURI;
+
+                string absoluteSystemId = "";
+                if (Uri.TryCreate(system, UriKind.Absolute, out Uri? absolute))
+                    absoluteSystemId = absolute.AbsoluteUri;
+                else if (system != null && Uri.TryCreate(declaredIn, UriKind.Absolute, out Uri? origin)
+                    && Uri.TryCreate(origin, system, out Uri? resolved))
+                    absoluteSystemId = resolved.AbsoluteUri;
+
+                result.Add((string)name.GetValue(declaration)!, (absoluteSystemId, (string?)publicId.GetValue(declaration) ?? ""));
             }
             return result;
         }

@@ -1508,6 +1508,8 @@ namespace Xsl3.Runtime
                 if (original.NodeType == XPathNodeType.Root)
                 {
                     tree.SetDocumentBaseUri(baseUri);
+                    // Xsl3: document copies keep unparsed entities (XSLT 3.0 §11.9).
+                    tree.Document.UnparsedEntities = XsltLibrary.DocumentEntities(original);
                 }
                 else
                 {
