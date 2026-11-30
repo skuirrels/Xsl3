@@ -81,6 +81,9 @@ namespace Xsl3.Runtime
             // Each copied ancestor has the next one as its only child (a fragment's root is its top element).
             bool shallow = node.NodeType is XPathNodeType.Attribute or XPathNodeType.Namespace;
             XPathNavigator nav = schemaAware ? TypedSnapshotRoot(chain, rooted, start, shallow) : SnapshotRoot(chain, rooted, start, shallow);
+            // Xsl3: the copied document ancestor of a snapshot retains its unparsed entities.
+            if (rooted && nav is Tree.CompactNavigator compact)
+                compact.Document.UnparsedEntities = DocumentEntities(chain[0]);
             for (int i = 1; i < chain.Count; i++)
             {
                 nav.MoveToFirstChild();

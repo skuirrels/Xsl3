@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Xml;
 using System.Xml.XPath;
+using Xsl3.Tree;
 using Xsl3.Xdm;
 
 namespace Xsl3.Runtime
@@ -16,9 +17,8 @@ namespace Xsl3.Runtime
         /// <summary>
         /// unparsed-entity-uri and unparsed-entity-public-id (XSLT 3.0 §20.2.4, §20.2.5) for the tree containing node:
         /// the absolute system identifier (an xs:anyURI) or the public identifier of the unparsed entity of that name
-        /// declared in the document's DTD, or "" when there is none. XPathDocument keeps no DTD, so the declarations
-        /// are read again from the document's base URI, once per document, through the transform's document resolver;
-        /// a document that has no base URI, or that the resolver refuses, has no unparsed entities.
+        /// declared in the document's DTD, or "" when there is none. Compact trees can keep the declarations.
+        /// Other source trees use the existing resolver-based lookup by source URI.
         /// </summary>
         public XPathItem X31UnparsedEntity(string name, XPathNavigator node, bool publicId)
         {
@@ -28,9 +28,13 @@ namespace Xsl3.Runtime
             {
                 throw new XdmException(publicId ? "XTDE1380" : "XTDE1370", "The node is not in a tree rooted at a document node");
             }
-            string uri = root.BaseURI;
+            var (declarations, resolverUri) = DocumentEntities(root);
             (string SystemUri, string PublicId) entity = default;
-            if (uri.Length != 0)
+            if (declarations != null)
+            {
+                declarations.TryGetValue(name, out entity);
+            }
+            else if (resolverUri is { Length: > 0 } uri)
             {
                 _unparsedEntities ??= new Dictionary<string, Dictionary<string, (string, string)>>(StringComparer.Ordinal);
                 if (!_unparsedEntities.TryGetValue(uri, out Dictionary<string, (string, string)>? entities))
@@ -40,6 +44,18 @@ namespace Xsl3.Runtime
                 entities.TryGetValue(name, out entity);
             }
             return publicId ? AtomicValue.OfString(entity.PublicId ?? "") : new StringValue(AtomicTypes.AnyUri, entity.SystemUri ?? "");
+        }
+
+        internal static (IReadOnlyDictionary<string, (string SystemUri, string PublicId)>? Declarations, string? ResolverUri)
+            DocumentEntities(XPathNavigator root)
+        {
+            if (root is CompactNavigator compact)
+            {
+                CompactDocument document = compact.Document;
+                if (document.UnparsedEntities != default || document._constructed || document._writerBuilt || document.NoDocumentUri)
+                    return document.UnparsedEntities;
+            }
+            return (null, root.BaseURI);
         }
 
         private Dictionary<string, (string, string)> ReadUnparsedEntities(string uri)

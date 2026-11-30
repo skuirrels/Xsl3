@@ -191,7 +191,7 @@ public class BridgeTests
     }
 
     [Fact]
-    public void ReaderCapturePreservesResolverAndWhitespaceContracts() => Assert.Equal(9, ReaderBridgeContracts.Verify());
+    public void ReaderCapturePreservesResolverAndWhitespaceContracts() => Assert.Equal(11, ReaderBridgeContracts.Verify());
 
     [Fact]
     public void ReaderInternals()

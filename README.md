@@ -10,7 +10,7 @@ intermediate representation) and is growing it into a conformant XSLT 3.0 / XPat
 faster than stock on XSLT 1.0 and aims to be clearly faster than SaxonCS on 2.0/3.0.
 The full design is in [SPEC.md](SPEC.md).
 
-> **1.3.5 supports .NET 11 applications.** XSLT 1.0 behaves as stock `System.Xml.Xsl`.
+> **1.3.6 supports .NET 11 applications.** XSLT 1.0 behaves as stock `System.Xml.Xsl`.
 > XSLT 2.0 and XPath 3.1 are implemented. Schema awareness is available through
 > `XsltSettings.SchemaAware`. Find the packages on NuGet
 > ([Xsl3](https://www.nuget.org/packages/Xsl3), [Xsl3.Build](https://www.nuget.org/packages/Xsl3.Build),
@@ -27,7 +27,7 @@ Streaming remains experimental with `supports-streaming = no`. Supported streami
 the original Phase 7 memory and throughput gates.
 
 Update `Xsl3`, `Xsl3.Build` and `Xsl3.Cli` together and regenerate saved stylesheets with matching
-packages. See the [changelog](CHANGELOG.md), [1.3.5 release notes](docs/releases/1.3.5.md) and
+packages. See the [changelog](CHANGELOG.md), [1.3.6 release notes](docs/releases/1.3.6.md) and
 [Phase 7 handoff](docs/plan/p7-handoff.md).
 
 ## Current Status
@@ -98,7 +98,6 @@ in [docs/performance.md](docs/performance.md). See the [P7H evidence](docs/p7h-d
 
 ## What's outstanding
 
-- **XSLT 3.0**: unparsed entities of temporary trees (a document's own are read from its DTD).
 - **Known gaps**:
   - Dynamic errors in patterns are non-matches only for predicate patterns.
   - `doc()` and `document()` refuse DTDs unless the input reader allows them.
