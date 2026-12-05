@@ -56,17 +56,36 @@ public class XmlStringSortKeyTests
     }
 
     [Theory]
+    [InlineData(false, "2 1 4 0 3")]
+    [InlineData(true, "0 3 4 1 2")]
+    public void ByteKeysFromPlatformCollationKeepSwedishOrder(bool descending, string expected)
+    {
+        CompareInfo compare = CultureInfo.GetCultureInfo("sv-SE").CompareInfo;
+        string[] values = ["ä", "b", "a", "ä", "z"];
+        var keys = new XmlSortKey[values.Length];
+        var positions = new int[values.Length];
+        for (int i = 0; i < values.Length; i++)
+        {
+            keys[i] = new XmlStringSortKey(compare.GetSortKey(values[i]).KeyData, descending) { Priority = i };
+            positions[i] = i;
+        }
+
+        Array.Sort(keys, positions);
+
+        Assert.Equal(expected, string.Join(" ", positions));
+    }
+
+    [Theory]
     [InlineData("ascending", "empty a b z first second")]
     [InlineData("descending", "first second z b a empty")]
     public void StylesheetSortUsesSwedishOrderAndStableTies(string order, string expected)
     {
-        string caseOrder = OperatingSystem.IsWindows() ? "upper-first" : "lower-first";
         string stylesheet = $$"""
             <xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
               <xsl:output method="text"/>
               <xsl:template match="/rows">
                 <xsl:for-each select="item">
-                  <xsl:sort select="@key" lang="sv-SE" order="{{order}}" case-order="{{caseOrder}}"/>
+                  <xsl:sort select="@key" lang="sv-SE" order="{{order}}" case-order="lower-first"/>
                   <xsl:if test="position() > 1"><xsl:text> </xsl:text></xsl:if>
                   <xsl:value-of select="@id"/>
                 </xsl:for-each>
