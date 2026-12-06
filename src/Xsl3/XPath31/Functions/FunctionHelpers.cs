@@ -386,16 +386,33 @@ namespace Xsl3.XPath31.Functions
     {
         // xs:untypedAtomic values are cast to xs:double; the remaining values must all be numeric, or all be
         // durations of one subtype (FORG0006 otherwise).
-        private static List<AtomicValue> Prepare(IList<XPathItem> seq, string function)
+        private static IList<XPathItem> Prepare(IList<XPathItem> seq, string function)
         {
-            var values = seq.Select(i => (AtomicValue)i).Select(v => v.Type.Primitive == Primitive.UntypedAtomic ? Casting.Cast(v, AtomicTypes.Double) : v).ToList();
-            if (values.Count == 0)
+            int count = seq.Count;
+            int i = 0;
+            while (i < count && seq[i] is AtomicValue { Type.IsNumeric: true })
             {
-                return values;
+                i++;
             }
-            bool numeric = values.All(v => v.Type.IsNumeric);
-            bool ym = values.All(v => v.Type.Primitive == Primitive.YearMonthDuration);
-            bool dt = values.All(v => v.Type.Primitive == Primitive.DayTimeDuration);
+            if (i == count)
+            {
+                return seq;
+            }
+
+            var values = new XPathItem[count];
+            bool numeric = true, ym = true, dt = true;
+            for (i = 0; i < count; i++)
+            {
+                var value = (AtomicValue)seq[i];
+                if (value.Type.Primitive == Primitive.UntypedAtomic)
+                {
+                    value = Casting.Cast(value, AtomicTypes.Double);
+                }
+                values[i] = value;
+                numeric &= value.Type.IsNumeric;
+                ym &= value.Type.Primitive == Primitive.YearMonthDuration;
+                dt &= value.Type.Primitive == Primitive.DayTimeDuration;
+            }
             if (!numeric && !ym && !dt)
             {
                 throw new XdmException("FORG0006", $"{function} needs numeric values or durations of one kind");
@@ -405,15 +422,15 @@ namespace Xsl3.XPath31.Functions
 
         public static AtomicValue Sum(IList<XPathItem> seq, AtomicValue? zero, FunctionContext c)
         {
-            List<AtomicValue> values = Prepare(seq, "fn:sum");
+            IList<XPathItem> values = Prepare(seq, "fn:sum");
             if (values.Count == 0)
             {
                 return zero!;
             }
-            AtomicValue total = values[0];
+            AtomicValue total = (AtomicValue)values[0];
             for (int i = 1; i < values.Count; i++)
             {
-                total = Arithmetic.Apply(ArithmeticOp.Add, total, values[i], c.Timezone);
+                total = Arithmetic.Apply(ArithmeticOp.Add, total, (AtomicValue)values[i], c.Timezone);
             }
             return total;
         }
