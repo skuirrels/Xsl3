@@ -20,21 +20,29 @@ POLL_SECONDS = 10
 
 
 class VisibilityPending(Exception):
-    """A read succeeded, but the expected published state is still incomplete."""
+    """A transient read failure or incomplete published state."""
 
 
-def read_public(url):
+def read_timeout(deadline, limit):
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise VisibilityPending("The visibility deadline elapsed before the read could start")
+    return min(limit, remaining)
+
+
+def read_public(url, deadline):
     request = Request(url, headers={"User-Agent": "Xsl3-release", "Cache-Control": "no-cache"})
-    with urlopen(request, timeout=20) as response:
+    with urlopen(request, timeout=read_timeout(deadline, 20)) as response:
         return response.read()
 
 
 def wait_for_visibility(check, description, deadline):
     attempts = 0
-    while True:
+    last_error = "No check started before the visibility deadline"
+    while time.monotonic() < deadline:
         attempts += 1
         try:
-            return check()
+            result = check(deadline)
         except HTTPError as error:
             error.close()
             if error.code not in (404, 408, 429, 500, 502, 503, 504):
@@ -42,12 +50,19 @@ def wait_for_visibility(check, description, deadline):
             last_error = f"HTTP {error.code} {error.reason}"
         except (VisibilityPending, URLError, TimeoutError, subprocess.TimeoutExpired) as error:
             last_error = str(error)
+        else:
+            if time.monotonic() < deadline:
+                return result
+            last_error = "The check completed after the visibility deadline"
+            break
+
         seconds_left = deadline - time.monotonic()
         if seconds_left <= 0:
-            raise RuntimeError(f"Timed out verifying {description} after {attempts} checks. Last observation: {last_error}")
+            break
         if attempts == 1:
             print(f"Waiting for {description}. Last observation: {last_error}", flush=True)
         time.sleep(min(POLL_SECONDS, seconds_left))
+    raise RuntimeError(f"Timed out verifying {description} after {attempts} checks. Last observation: {last_error}")
 
 
 def package_payload(data):
@@ -64,8 +79,8 @@ def verify_nuget(packages, version):
         name, lower_version = package_id.lower(), version.lower()
         url = f"https://api.nuget.org/v3-flatcontainer/{name}/{lower_version}/{name}.{lower_version}.nupkg"
 
-        def matches():
-            if package_payload(read_public(url)) != expected:
+        def matches(deadline):
+            if package_payload(read_public(url, deadline)) != expected:
                 raise RuntimeError(f"Public NuGet payload differs from the tagged build for {package_id} {version}")
 
         wait_for_visibility(matches, f"NuGet package {package_id} {version}", deadline)
@@ -107,8 +122,36 @@ def require_assets(missing):
         raise VisibilityPending("Missing assets: " + ", ".join(missing))
 
 
-def gh(*args):
-    return subprocess.check_output(("gh", *args), text=True, timeout=60 if args[0] == "api" else None)
+def gh(*args, timeout=None, stderr=None):
+    return subprocess.check_output(("gh", *args), text=True, timeout=timeout, stderr=stderr)
+
+
+def read_releases(repository, deadline):
+    try:
+        payload = gh("api", "--paginate", "--slurp", f"repos/{repository}/releases?per_page=100",
+                     timeout=read_timeout(deadline, 60), stderr=subprocess.PIPE)
+    except subprocess.CalledProcessError as error:
+        diagnostic = (error.stderr or "").strip()
+        status = re.search(r"\(HTTP (\d{3})\)\s*$", diagnostic)
+        if status:
+            code = int(status[1])
+            transient = code in (408, 429) or 500 <= code <= 599
+        else:
+            # Recognize Go transport errors from gh's GET. Unknown CLI and
+            # authentication failures must stop instead of looking like propagation.
+            transport = diagnostic.removeprefix("gh: ")
+            transient = transport.startswith(('Get "https://', 'net/http:', 'read tcp ', 'dial tcp ')) and re.search(
+                r'i/o timeout|TLS handshake timeout|connection (?:reset by peer|refused|timed out)'
+                r'|temporary failure in name resolution|unexpected EOF|: EOF$|Client.Timeout exceeded',
+                transport, re.IGNORECASE) is not None
+        if transient:
+            raise VisibilityPending(diagnostic) from error
+        raise RuntimeError(f"GitHub authenticated release list failed: {diagnostic or error}") from error
+
+    pages = json.loads(payload)
+    if not isinstance(pages, list) or not pages or any(not isinstance(page, list) for page in pages):
+        raise RuntimeError("Malformed authenticated GitHub release list")
+    return [release for page in pages for release in page]
 
 
 def release_for(releases, tag):
@@ -126,8 +169,8 @@ def stable_version(tag):
 def verify_github(repository, tag, prerelease, latest, expected):
     root = f"https://api.github.com/repos/{repository}/releases"
 
-    def visible():
-        release = json.loads(read_public(f"{root}/tags/{tag}"))
+    def visible(deadline):
+        release = json.loads(read_public(f"{root}/tags/{tag}", deadline))
         if release["tag_name"] != tag or release["prerelease"] != prerelease:
             raise RuntimeError(f"Unexpected public GitHub release for {tag}")
         missing = missing_assets(release, expected)
@@ -135,7 +178,7 @@ def verify_github(repository, tag, prerelease, latest, expected):
             raise VisibilityPending(f"{tag} is still a draft or has no publication timestamp")
         require_assets(missing)
         if latest:
-            public_latest = json.loads(read_public(f"{root}/latest"))["tag_name"]
+            public_latest = json.loads(read_public(f"{root}/latest", deadline))["tag_name"]
             if stable_version(public_latest) < stable_version(tag):
                 raise VisibilityPending(f"GitHub Latest still points to {public_latest}")
 
@@ -150,18 +193,17 @@ def publish(repository, tag, packages, notes):
     expected = release_assets(packages, version)
     verify_nuget(packages, version)
 
-    def releases():
-        pages = json.loads(gh("api", "--paginate", "--slurp", f"repos/{repository}/releases?per_page=100"))
-        return [release for page in pages for release in page]
-
-    release = release_for(releases(), tag)
+    all_releases = wait_for_visibility(lambda deadline: read_releases(repository, deadline),
+                                       f"authenticated GitHub release list for {tag}",
+                                       time.monotonic() + GITHUB_VISIBILITY_SECONDS)
+    release = release_for(all_releases, tag)
     if release is None:
         notes_args = ("--notes-file", str(notes)) if notes.is_file() else ("--generate-notes",)
         gh("release", "create", tag, "-R", repository, "--verify-tag", "--draft",
            f"--prerelease={str(prerelease).lower()}", "--title", f"Xsl3 {version}", *notes_args)
 
-    def asset_snapshot():
-        all_releases = releases()
+    def asset_snapshot(deadline):
+        all_releases = read_releases(repository, deadline)
         release = release_for(all_releases, tag)
         if release is None:
             raise VisibilityPending(f"No GitHub release for {tag} in the authenticated list")
@@ -175,8 +217,8 @@ def publish(repository, tag, packages, notes):
         gh("release", "upload", tag, "-R", repository, *(str(packages / name) for name in missing))
 
     if missing:
-        def complete_assets():
-            snapshot = asset_snapshot()
+        def complete_assets(deadline):
+            snapshot = asset_snapshot(deadline)
             require_assets(snapshot[1])
             return snapshot
 
