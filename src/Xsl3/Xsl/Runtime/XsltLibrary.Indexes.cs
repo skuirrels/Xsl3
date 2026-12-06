@@ -2,6 +2,7 @@
 
 using System.Collections.Generic;
 using System.Xml.XPath;
+using Xsl3.Tree;
 using Xsl3.Xdm;
 
 namespace Xsl3.Runtime
@@ -23,6 +24,7 @@ namespace Xsl3.Runtime
 
         // The indexes of each path, one per document it was evaluated in.
         private Dictionary<int, List<PathIndex>>? _pathIndexes;
+        private CompactNavigator? _lastIndexedRoot;
 
         // The index X31IndexAdd fills (set by X31IndexState when it asks for one to be built; the candidates' keys are
         // simple steps, so no other index is built meanwhile).
@@ -34,7 +36,7 @@ namespace Xsl3.Runtime
         /// </summary>
         public double X31IndexState(double site, XPathNavigator context, IList<XPathItem> values)
         {
-            if (Root(context) is not { NodeType: XPathNodeType.Root } || context is Xsl3.Tree.CompactNavigator { Typed: true })
+            if (PathIndexRoot(context) is not { NodeType: XPathNodeType.Root } || context is CompactNavigator { Typed: true })
             {
                 return 0; // the path as written raises XPDY0050; a typed document's keys (P6) compare by type
             }
@@ -61,9 +63,13 @@ namespace Xsl3.Runtime
             return 2;
         }
 
-        // The index of the path at the site for the document of the root.
-        private static XPathNavigator Root(XPathNavigator node)
+        // The cached navigator is already owned by a path index and stays at its root.
+        private XPathNavigator PathIndexRoot(XPathNavigator node)
         {
+            if (node is CompactNavigator compact && _lastIndexedRoot != null
+                && ReferenceEquals(_lastIndexedRoot.Document, compact.Document))
+                return _lastIndexedRoot;
+
             XPathNavigator root = node.Clone();
             root.MoveToRoot();
             return root;
@@ -71,7 +77,7 @@ namespace Xsl3.Runtime
 
         private PathIndex Index(double site, XPathNavigator context)
         {
-            XPathNavigator document = Root(context);
+            XPathNavigator document = PathIndexRoot(context);
             _pathIndexes ??= new Dictionary<int, List<PathIndex>>();
             if (!_pathIndexes.TryGetValue((int)site, out List<PathIndex>? indexes))
             {
@@ -81,11 +87,14 @@ namespace Xsl3.Runtime
             {
                 if (candidate.Root.IsSamePosition(document))
                 {
+                    if (!ReferenceEquals(document, _lastIndexedRoot))
+                        _lastIndexedRoot = candidate.Root as CompactNavigator;
                     return candidate;
                 }
             }
             var index = new PathIndex { Root = document };
             indexes.Add(index);
+            _lastIndexedRoot = document as CompactNavigator;
             return index;
         }
 

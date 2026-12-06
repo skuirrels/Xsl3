@@ -1045,6 +1045,21 @@ public class Xslt30Tests
             """, input).Replace(" </o>", "</o>"));
     }
 
+    [Fact]
+    public void IndexedPathsKeepDocumentRootsWhenAttributeContextsAlternate()
+    {
+        Assert.Equal("<o>a b|z|a b|z|a b|z</o>", Run("""
+            <xsl:template match="/">
+              <xsl:variable name="first" select="."/>
+              <xsl:variable name="second" select="parse-xml('&lt;r q=&quot;1&quot;>&lt;p k=&quot;1&quot; n=&quot;z&quot;/>&lt;/r>')"/>
+              <o><xsl:value-of select="
+                for $i in 1 to 3 return
+                  ($first/r/@q, $second/r/@q) ! (let $v := string(.) return string-join(/r/p[@k = $v]/@n, ' '))"
+                separator="|"/></o>
+            </xsl:template>
+            """, "<r q='1'><p k='1' n='a'/><p k='2' n='ignore'/><p k='1' n='b'/></r>"));
+    }
+
     /// <summary>
     /// XTSE3450: a static variable declared with another value earlier in the stylesheet at a lower import precedence
     /// (an import before it) is an error; declared first at the higher precedence (before the import), it isn't.
