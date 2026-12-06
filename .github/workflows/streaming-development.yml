@@ -345,18 +345,33 @@ jobs:
           uname -a > artifacts/revision-host.txt
           lscpu >> artifacts/revision-host.txt
           if [ "$MEMORY_DIAGNOSIS" = true ] || [ "$ALLOCATION_COMPARISON" = true ] || [ "$CPU_PROFILE" = true ] || [ "$CAPACITY_COMPARISON" = true ]; then echo "Select only one diagnostic mode" >&2; exit 64; fi
-      - name: Build baseline consumer and candidate runtime
+      - name: Freeze the candidate and baseline and build one consumer
         run: |
+          test "$(git -C baseline-source rev-parse HEAD)" = fc7c3958619da8abfefdccf0d165c47cf9bf75d6
+          test "$(git rev-parse HEAD:src/Xsl3)" = 882ba36d259a89ea8f6ae7f908c8465c1abe5602
+          git rev-parse HEAD:src/Xsl3 > artifacts/revision-candidate-runtime-tree.txt
           dotnet build baseline-source/bench/Xsl3.Benchmarks -c Release -f net10.0 -m:1
           dotnet build src/Xsl3 -c Release -f net10.0 -m:1
-      - name: Compare frozen runtime variants through the canonical consumer
+          bench="$PWD/baseline-source/bench/Xsl3.Benchmarks/bin/Release/net10.0"
+          dotnet build eng/JoinComparison -c Release -m:1 -p:BenchmarkDir="$bench"
+          mkdir -p artifacts/paired-join
+          cp -a eng/JoinComparison/bin/Release/net10.0 artifacts/paired-join/base
+          cp -a artifacts/paired-join/base artifacts/paired-join/candidate
+          cp src/Xsl3/bin/Release/net10.0/Xsl3.{dll,pdb} artifacts/paired-join/candidate/
+          cmp artifacts/paired-join/{base,candidate}/PerfProbe.dll
+          for size in 2200 44000; do
+            dotnet artifacts/paired-join/base/PerfProbe.dll gen "$size" "artifacts/paired-join/orders-$size.xml"
+          done
+          sha256sum artifacts/paired-join/{base,candidate}/{PerfProbe,Xsl3}.dll artifacts/paired-join/orders-*.xml > artifacts/paired-join/hashes.txt
+      - name: Alternate default-runtime full transforms on one Linux runner
         env:
           PYTHONDONTWRITEBYTECODE: '1'
-        run: python3 eng/compare-streaming-revisions.py --baseline-assembly baseline-source/bench/Xsl3.Benchmarks/bin/Release/net10.0/Xsl3.Benchmarks.dll --candidate-engine src/Xsl3/bin/Release/net10.0/Xsl3.dll --workloads identity accumulator merge fork source-document --output artifacts/p7-revisions
+        run: python3 eng/JoinComparison/compare.py artifacts/paired-join default
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: p7-runtime-revision-comparison
+          name: p7-linux-join-validation
           path: |
             artifacts/revision-*.txt
-            artifacts/p7-revisions
+            artifacts/paired-join/paired-default.json
+            artifacts/paired-join/hashes.txt
