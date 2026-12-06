@@ -229,6 +229,8 @@ jobs:
       CPU_WORKLOAD: ${{ inputs.cpu_workload }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ inputs.source_ref }}
@@ -257,26 +259,44 @@ jobs:
           "$RUNNER_TEMP/p7-tools/dotnet-trace" --version > artifacts/p7-cpu/trace-version.txt
           runtime_dir=$(dotnet --list-runtimes | awk '$1 == "Microsoft.NETCore.App" && $2 ~ /^10\./ { gsub(/\[|\]/, "", $3); print $3 "/" $2 }' | sort -V | tail -n 1)
           sudo --preserve-env=DOTNET_ROOT "$RUNNER_TEMP/p7-tools/dotnet-symbol" --symbols "$runtime_dir"/lib*.so > artifacts/p7-cpu/symbols.log 2>&1
-      - name: Build the unchanged source benchmark
-        run: dotnet build baseline-source/bench/Xsl3.Benchmarks -c Release -f net10.0 -m:1
-      - name: Profile one canonical 1 GB child
+      - name: Build identical timed consumers with pinned release engines
+        run: |
+          test "$(git -C baseline-source rev-parse HEAD)" = f3217b0fbd426c6ff3e6e5400d30ec7f5ea04076
+          test "$(git rev-parse HEAD:src/Xsl3)" = "$(git rev-parse 74b5552c79cf2096356b9d0769b71b43992aa876:src/Xsl3)"
+          dotnet build bench/Xsl3.Benchmarks -c Release -f net10.0 -m:1 -p:P7TimedProfile=true -o "$RUNNER_TEMP/current"
+          dotnet build baseline-source/src/Xsl3 -c Release -f net10.0 -m:1 -o "$RUNNER_TEMP/previous-engine"
+          cp -a "$RUNNER_TEMP/current" "$RUNNER_TEMP/previous"
+          cp "$RUNNER_TEMP"/previous-engine/Xsl3.{dll,pdb} "$RUNNER_TEMP/previous/"
+          dotnet build eng/StreamingCpuReport -c Release -m:1
+          mkdir -p artifacts/p7-cpu/{current,previous}
+          for revision in current previous; do
+            cp "$RUNNER_TEMP/$revision"/{Xsl3.Benchmarks.dll,Xsl3.Benchmarks.pdb,Xsl3.dll,Xsl3.pdb} "artifacts/p7-cpu/$revision/"
+          done
+          cmp artifacts/p7-cpu/{current,previous}/Xsl3.Benchmarks.dll
+      - name: Account for kernel CPU in four marked fork transforms
         env:
           PYTHONDONTWRITEBYTECODE: '1'
-        run: sudo --preserve-env=PATH,DOTNET_ROOT,PYTHONDONTWRITEBYTECODE python3 eng/profile-streaming-cpu.py --assembly baseline-source/bench/Xsl3.Benchmarks/bin/Release/net10.0/Xsl3.Benchmarks.dll --trace-tool "$RUNNER_TEMP/p7-tools/dotnet-trace" --workload "$CPU_WORKLOAD" --output "artifacts/p7-cpu/$CPU_WORKLOAD"
-      - name: Report actual kernel CPU samples
         run: |
-          dotnet build eng/StreamingCpuReport -c Release -m:1
-          sudo --preserve-env=DOTNET_ROOT dotnet eng/StreamingCpuReport/bin/Release/net10.0/StreamingCpuReport.dll "artifacts/p7-cpu/$CPU_WORKLOAD/cpu.nettrace" > artifacts/p7-cpu/cpu-sites.json
+          test "$CPU_WORKLOAD" = fork
+          failed=0
+          for control in previous-tree previous-stream current-stream current-tree; do
+            revision="${control%-*}"
+            mode="${control#*-}"
+            output="artifacts/p7-cpu/$control"
+            if sudo --preserve-env=PATH,DOTNET_ROOT,PYTHONDONTWRITEBYTECODE python3 eng/profile-streaming-cpu.py --timed --assembly "$RUNNER_TEMP/$revision/Xsl3.Benchmarks.dll" --trace-tool "$RUNNER_TEMP/p7-tools/dotnet-trace" --workload "$CPU_WORKLOAD" --mode "$mode" --output "$output"; then
+              sudo chown "$(id -u)" "$output"
+              child_pid=$(jq -r .childPid "$output/report.json")
+              sudo --preserve-env=DOTNET_ROOT dotnet eng/StreamingCpuReport/bin/Release/net10.0/StreamingCpuReport.dll "$output/cpu.nettrace" "$child_pid" > "$output/cpu-sites.json" || failed=1
+            else
+              failed=1
+            fi
+          done
+          exit "$failed"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: p7-linux-cpu-profile
-          path: |
-            artifacts/p7-cpu
-            baseline-source/bench/Xsl3.Benchmarks/bin/Release/net10.0/Xsl3.Benchmarks.dll
-            baseline-source/bench/Xsl3.Benchmarks/bin/Release/net10.0/Xsl3.Benchmarks.pdb
-            baseline-source/bench/Xsl3.Benchmarks/bin/Release/net10.0/Xsl3.dll
-            baseline-source/bench/Xsl3.Benchmarks/bin/Release/net10.0/Xsl3.pdb
+          name: p7-paired-fork-cpu-profile
+          path: artifacts/p7-cpu
 
   streaming-capacity-comparison:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.capacity_comparison && inputs.revision_comparison != true }}
