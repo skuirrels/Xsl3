@@ -24,6 +24,17 @@ def package(data, signature=None):
     return stream.getvalue()
 
 
+class FakeClock:
+    def __init__(self, test):
+        self.seconds = 0
+        self.sleep = test.enterContext(patch.object(publisher.time, "sleep", side_effect=self.advance))
+        test.enterContext(patch.object(publisher.time, "monotonic", side_effect=lambda: self.seconds))
+
+    def advance(self, seconds):
+        self.seconds += seconds
+
+
+
 class ReleaseTests(unittest.TestCase):
     def setUp(self):
         self.tmp = TemporaryDirectory()
@@ -32,6 +43,8 @@ class ReleaseTests(unittest.TestCase):
         self.tag = "v1.3.6"
         self.repository = "owner/repo"
         self.release = None
+        self.release_snapshot = lambda release: release
+        self.clock = FakeClock(self)
         self.other = []
         self.commands = []
         self.notes = self.packages / "notes.md"
@@ -47,7 +60,8 @@ class ReleaseTests(unittest.TestCase):
     def github(self, *args):
         self.assertTrue(self.nuget.called, "GitHub cannot be modified before NuGet verification")
         if args[0] == "api":
-            return json.dumps([self.other, [self.release] if self.release else []])
+            snapshot = self.release_snapshot(self.release)
+            return json.dumps([self.other, [snapshot] if snapshot else []])
 
         self.commands.append(args)
         if args[:2] == ("release", "create"):
@@ -79,6 +93,55 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual([], self.commands)
         self.assertEqual(2, self.verify.call_count)
 
+    def test_waits_for_draft_asset_states_and_missing_digests_without_repeating_writes(self):
+        delays = iter(("draft", "visible", "asset", "uploading", "digest", "visible"))
+
+        def lag(release):
+            if release is None:
+                return None
+            stage = next(delays)
+            if stage == "draft":
+                return None
+            if stage == "asset":
+                return dict(release, assets=release["assets"][:-1])
+            if stage == "uploading":
+                return dict(release, assets=[dict(release["assets"][0], state="new", digest=None), *release["assets"][1:]])
+            if stage == "digest":
+                return dict(release, assets=[dict(release["assets"][0], digest=None), *release["assets"][1:]])
+            return release
+
+        self.release_snapshot = lag
+        self.publish()
+
+        self.assertEqual(["create", "upload", "edit"], [command[1] for command in self.commands])
+        self.assertEqual(4, self.clock.sleep.call_count)
+        self.assertEqual(5, len(self.release["assets"]))
+
+    def test_asset_timeout_names_missing_asset_and_never_publishes(self):
+        self.release_snapshot = lambda release: (dict(release, assets=release["assets"][:-1])
+                                                  if release and release["assets"] else release)
+        with patch.object(publisher, "GITHUB_VISIBILITY_SECONDS", 25):
+            with self.assertRaisesRegex(RuntimeError, "Timed out verifying GitHub release assets.*Last observation: Missing assets:"):
+                self.publish()
+
+        self.assertEqual(["create", "upload"], [command[1] for command in self.commands])
+        self.assertEqual(25, self.clock.seconds)
+        self.verify.assert_not_called()
+
+    def test_wrong_digest_after_upload_fails_without_retry(self):
+        def mismatch(release):
+            if release and release["assets"]:
+                return dict(release, assets=[dict(release["assets"][0], state="new", digest="sha256:wrong")])
+            return release
+
+        self.release_snapshot = mismatch
+        with self.assertRaisesRegex(RuntimeError, "Mismatched GitHub release asset digest"):
+            self.publish()
+
+        self.clock.sleep.assert_not_called()
+        self.assertEqual(["create", "upload"], [command[1] for command in self.commands])
+        self.verify.assert_not_called()
+
     def test_fill_existing_draft_without_reuploading_good_assets(self):
         expected = publisher.release_assets(self.packages, self.tag[1:])
         name = "Xsl3.1.3.6.nupkg"
@@ -99,7 +162,7 @@ class ReleaseTests(unittest.TestCase):
     def test_refuse_to_overwrite_wrong_asset(self):
         self.release = dict(tag_name=self.tag, draft=True, prerelease=False, assets=[
             dict(name="Xsl3.1.3.6.nupkg", state="uploaded", digest="sha256:wrong")])
-        with self.assertRaisesRegex(RuntimeError, "mismatched"):
+        with self.assertRaisesRegex(RuntimeError, "Mismatched"):
             self.publish()
         self.assertEqual([], self.commands)
 
@@ -128,32 +191,87 @@ class PublicVerificationTests(unittest.TestCase):
         self.assertNotEqual(publisher.package_payload(package(b"engine")),
                             publisher.package_payload(package(b"different", b"signature")))
 
-    def test_wait_for_public_retries_cache_miss(self):
-        error = HTTPError("https://example.test/package", 404, "Not Found", {}, None)
-        with patch.object(publisher.time, "sleep") as sleep:
-            outcomes = iter((error, True))
+    def test_nuget_visibility_can_exceed_the_old_three_minute_limit(self):
+        clock = FakeClock(self)
+        with TemporaryDirectory() as tmp:
+            packages = Path(tmp)
+            payload = package(b"engine")
+            for name in publisher.PACKAGE_IDS:
+                (packages / f"{name}.1.3.6.nupkg").write_bytes(payload)
 
-            def available():
-                value = next(outcomes)
-                if isinstance(value, Exception):
-                    raise value
-                return value
+            def download(url):
+                if clock.seconds < 240:
+                    raise HTTPError(url, 404, "Not Found", {}, None)
+                return payload
 
-            publisher.wait_for_public(available, "test package")
-            sleep.assert_called_once()
+            with patch.object(publisher, "read_public", side_effect=download) as read:
+                publisher.verify_nuget(packages, "1.3.6")
+            self.assertEqual(240, clock.seconds)
+            self.assertEqual(27, read.call_count)
+
+    def test_nuget_visibility_budget_is_shared_across_packages(self):
+        clock = FakeClock(self)
+        with TemporaryDirectory() as tmp:
+            packages = Path(tmp)
+            payload = package(b"engine")
+            for name in publisher.PACKAGE_IDS:
+                (packages / f"{name}.1.3.6.nupkg").write_bytes(payload)
+
+            def download(url):
+                if "/xsl3/" in url and clock.seconds >= 10:
+                    return payload
+                raise HTTPError(url, 404, "Not Found", {}, None)
+
+            with patch.object(publisher, "NUGET_VISIBILITY_SECONDS", 25), patch.object(
+                publisher, "read_public", side_effect=download
+            ):
+                with self.assertRaisesRegex(RuntimeError, "NuGet package Xsl3.Build 1.3.6.*HTTP 404 Not Found"):
+                    publisher.verify_nuget(packages, "1.3.6")
+            self.assertEqual(25, clock.seconds)
+
+    def test_nuget_payload_mismatch_is_permanent(self):
+        clock = FakeClock(self)
+        with TemporaryDirectory() as tmp:
+            packages = Path(tmp)
+            (packages / "Xsl3.1.3.6.nupkg").write_bytes(package(b"tagged"))
+            with patch.object(publisher, "read_public", return_value=package(b"wrong")) as read:
+                with self.assertRaisesRegex(RuntimeError, "payload differs from the tagged build"):
+                    publisher.verify_nuget(packages, "1.3.6")
+            read.assert_called_once()
+        clock.sleep.assert_not_called()
+
+    def test_visibility_timeout_reports_last_observation(self):
+        clock = FakeClock(self)
+        url = "https://example.test/package"
+        with patch.object(publisher, "read_public", side_effect=(
+            HTTPError(url, 404, "Not Found", {}, None),
+            HTTPError(url, 503, "Service Unavailable", {}, None),
+        )):
+            with self.assertRaisesRegex(RuntimeError, "test package after 2 checks.*HTTP 503 Service Unavailable"):
+                publisher.wait_for_visibility(lambda: publisher.read_public(url), "test package", 10)
+        self.assertEqual(10, clock.seconds)
+
+    def test_permanent_http_error_is_not_retried(self):
+        clock = FakeClock(self)
+        url = "https://example.test/package"
+        with patch.object(publisher, "read_public", side_effect=HTTPError(url, 401, "Unauthorized", {}, None)):
+            with self.assertRaises(HTTPError):
+                publisher.wait_for_visibility(lambda: publisher.read_public(url), "test package", 10)
+        clock.sleep.assert_not_called()
 
     def test_public_verification_waits_for_latest_and_requires_correct_assets(self):
         artifact = dict(name="SHA256SUMS", state="uploaded", digest="sha256:expected")
         release = dict(tag_name="v1.3.6", draft=False, prerelease=False,
                        published_at="2026-11-30T16:55:53Z", assets=[artifact])
-        with patch.object(publisher.time, "sleep") as sleep, patch.object(
+        clock = FakeClock(self)
+        with patch.object(
             publisher, "read_public", side_effect=map(json.dumps, (
                 release, dict(tag_name="v1.3.5"), release, dict(tag_name="v1.3.6"),
             )),
         ) as read:
             publisher.verify_github("owner/repo", "v1.3.6", False, True, {"SHA256SUMS": "expected"})
             self.assertEqual(4, read.call_count)
-            sleep.assert_called_once()
+            clock.sleep.assert_called_once()
 
 
 if __name__ == "__main__":
