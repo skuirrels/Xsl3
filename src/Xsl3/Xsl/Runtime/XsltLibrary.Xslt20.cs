@@ -51,6 +51,14 @@ namespace Xsl3.Runtime
 
         public IList<XPathItem> X31KeyValues(IList<XPathItem> values, string collation, bool composite)
         {
+            // An untyped node atomizes to one string-like value. Encode it directly
+            // without allocating the intermediate atomic value and sequence.
+            if (!composite && collation == Collation.CodepointUri && values.Count == 1
+                && values[0] is XPathNavigator node && Schema.SchemaTypes.TypeOf(node) == null)
+            {
+                return new List<XPathItem>(1) { AtomicValue.OfString(CodepointKeyString(node.Value)) };
+            }
+
             var result = new List<XPathItem>(values.Count);
             if (composite)
             {
@@ -85,6 +93,8 @@ namespace Xsl3.Runtime
             return c;
         }
 
+        private static string CodepointKeyString(string value) => "s" + value;
+
         private static string? KeyString(AtomicValue a)
         {
             if (a.Type.IsNumeric)
@@ -95,7 +105,7 @@ namespace Xsl3.Runtime
             Primitive p = a.Type.Primitive;
             return a switch
             {
-                _ when p is Primitive.String or Primitive.UntypedAtomic or Primitive.AnyUri => "s" + a.Value,
+                _ when p is Primitive.String or Primitive.UntypedAtomic or Primitive.AnyUri => CodepointKeyString(a.Value),
                 // Dates and times are equal when they are the same instant (timezones normalised).
                 DateTimeValue dt => "t" + p + " " + dt.DateTime.ToTimeline(p, 0).ToString(System.Globalization.CultureInfo.InvariantCulture),
                 DurationValue d => "d" + d.Duration.Months + " " + d.Duration.Seconds.ToString(System.Globalization.CultureInfo.InvariantCulture),
