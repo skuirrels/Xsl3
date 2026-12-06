@@ -1,0 +1,83 @@
+using System.Diagnostics;
+using System.Diagnostics.Tracing;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Xml;
+using Xsl3;
+using Xsl3.Benchmarks;
+using Xsl3.Tree;
+
+if (args[0] == "gen")
+{
+    File.WriteAllText(args[2], Corpus.Orders(int.Parse(args[1]), 500));
+    return;
+}
+string xml = File.ReadAllText(args[1]);
+string mode = args[3];
+bool profile = args[0] == "profile";
+int repeats = int.Parse(args[4]);
+XslCompiledTransform Compile()
+{
+    var transform = new XslCompiledTransform();
+    using var sheet = XmlReader.Create(args[2]);
+    transform.Load(sheet, new Xsl3.XsltSettings { StreamedExecution = false }, null);
+    return transform;
+}
+var transform = Compile();
+using var parseInput = XmlReader.Create(new StringReader(xml));
+var parsed = CompactDocument.Load(parseInput);
+void Execute(Stream output)
+{
+    if (mode == "parsed")
+        transform.Transform(parsed, null, output);
+    else
+    {
+        using var source = XmlReader.Create(new StringReader(xml));
+        transform.Transform(source, null, output);
+    }
+}
+string Fingerprint()
+{
+    using var output = new MemoryStream();
+    Execute(output);
+    return Convert.ToHexString(SHA256.HashData(output.GetBuffer().AsSpan(0, checked((int)output.Length))));
+}
+string fingerprint = Fingerprint();
+var compile = new double[5];
+if (!profile)
+{
+    for (int i = 0; i < compile.Length; i++)
+    {
+        long begin = Stopwatch.GetTimestamp();
+        GC.KeepAlive(Compile());
+        compile[i] = Stopwatch.GetElapsedTime(begin).TotalMilliseconds;
+    }
+}
+for (int i = 0; i < 30; i++) Execute(Stream.Null);
+GC.Collect();
+GC.WaitForPendingFinalizers();
+GC.Collect();
+var time = new double[repeats];
+var allocated = new long[repeats];
+if (profile) ProfileMarkers.Log.MeasureStart();
+for (int i = 0; i < repeats; i++)
+{
+    long alloc = GC.GetAllocatedBytesForCurrentThread();
+    long begin = Stopwatch.GetTimestamp();
+    Execute(Stream.Null);
+    long end = Stopwatch.GetTimestamp();
+    allocated[i] = GC.GetAllocatedBytesForCurrentThread() - alloc;
+    time[i] = Stopwatch.GetElapsedTime(begin, end).TotalMilliseconds;
+}
+if (profile) ProfileMarkers.Log.MeasureStop();
+if (Fingerprint() != fingerprint) throw new InvalidOperationException("Output fingerprint changed");
+Console.WriteLine(JsonSerializer.Serialize(new { runtime = RuntimeInformation.FrameworkDescription, fingerprint, compile, time, allocated }));
+
+[EventSource(Name = "Xsl3-TreePerf")]
+sealed class ProfileMarkers : EventSource
+{
+    internal static readonly ProfileMarkers Log = new();
+    [Event(1)] public void MeasureStart() => WriteEvent(1);
+    [Event(2)] public void MeasureStop() => WriteEvent(2);
+}

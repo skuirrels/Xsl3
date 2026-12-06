@@ -324,6 +324,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ inputs.source_ref }}
@@ -345,18 +347,51 @@ jobs:
           uname -a > artifacts/revision-host.txt
           lscpu >> artifacts/revision-host.txt
           if [ "$MEMORY_DIAGNOSIS" = true ] || [ "$ALLOCATION_COMPARISON" = true ] || [ "$CPU_PROFILE" = true ] || [ "$CAPACITY_COMPARISON" = true ]; then echo "Select only one diagnostic mode" >&2; exit 64; fi
-      - name: Build baseline consumer and candidate runtime
+      - name: Freeze the exact baseline, individual candidates and combined runtime
         run: |
+          test "$(git -C baseline-source rev-parse HEAD)" = fc7c3958619da8abfefdccf0d165c47cf9bf75d6
+          git rev-parse HEAD:src/Xsl3 > artifacts/revision-candidate-runtime-tree.txt
           dotnet build baseline-source/bench/Xsl3.Benchmarks -c Release -f net10.0 -m:1
+          bench="$PWD/baseline-source/bench/Xsl3.Benchmarks/bin/Release/net10.0"
+          dotnet build eng/BatchComparison -c Release -m:1 -p:BenchmarkDir="$bench"
+          mkdir -p artifacts/paired-batch
+          cp -a eng/BatchComparison/bin/Release/net10.0 artifacts/paired-batch/base
+          for variant in join sum; do
+            if [ "$variant" = join ]; then
+              runtime_file=src/Xsl3/Xsl/Runtime/XsltLibrary.Indexes.cs
+            else
+              runtime_file=src/Xsl3/XPath31/Functions/FunctionHelpers.cs
+            fi
+            git diff fc7c3958619da8abfefdccf0d165c47cf9bf75d6 HEAD -- "$runtime_file" > "$RUNNER_TEMP/$variant.patch"
+            git -C baseline-source apply "$RUNNER_TEMP/$variant.patch"
+            git -C baseline-source diff --exit-code HEAD -- . ':!src/Xsl3'
+            dotnet build baseline-source/src/Xsl3 -c Release -f net10.0 -m:1
+            cp -a artifacts/paired-batch/base "artifacts/paired-batch/$variant"
+            cp baseline-source/src/Xsl3/bin/Release/net10.0/Xsl3.{dll,pdb} "artifacts/paired-batch/$variant/"
+            git -C baseline-source apply -R "$RUNNER_TEMP/$variant.patch"
+          done
           dotnet build src/Xsl3 -c Release -f net10.0 -m:1
-      - name: Compare frozen runtime variants through the canonical consumer
+          cp -a artifacts/paired-batch/base artifacts/paired-batch/combined
+          cp src/Xsl3/bin/Release/net10.0/Xsl3.{dll,pdb} artifacts/paired-batch/combined/
+          for variant in join sum combined; do
+            cmp artifacts/paired-batch/base/PerfProbe.dll "artifacts/paired-batch/$variant/PerfProbe.dll"
+          done
+          for size in 2200 44000; do
+            dotnet artifacts/paired-batch/base/PerfProbe.dll gen "$size" "artifacts/paired-batch/orders-$size.xml"
+          done
+          sha256sum artifacts/paired-batch/{base,join,sum,combined}/{PerfProbe,Xsl3}.dll artifacts/paired-batch/orders-*.xml > artifacts/paired-batch/hashes.txt
+      - name: Alternate all default-runtime transforms on one Linux runner
         env:
           PYTHONDONTWRITEBYTECODE: '1'
-        run: python3 eng/compare-streaming-revisions.py --baseline-assembly baseline-source/bench/Xsl3.Benchmarks/bin/Release/net10.0/Xsl3.Benchmarks.dll --candidate-engine src/Xsl3/bin/Release/net10.0/Xsl3.dll --workloads identity accumulator merge fork source-document --output artifacts/p7-revisions
+        run: |
+          python3 eng/BatchComparison/compare.py artifacts/paired-batch individual
+          python3 eng/BatchComparison/compare.py artifacts/paired-batch combined
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: p7-runtime-revision-comparison
+          name: linux-tree-performance-batch
           path: |
             artifacts/revision-*.txt
-            artifacts/p7-revisions
+            artifacts/paired-batch/individual.json
+            artifacts/paired-batch/combined.json
+            artifacts/paired-batch/hashes.txt
