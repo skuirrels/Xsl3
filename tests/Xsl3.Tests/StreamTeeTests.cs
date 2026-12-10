@@ -391,6 +391,50 @@ public class StreamTeeTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CallerOwnedEmptyScansKeepOnlyLiveReadDemand(bool detach)
+    {
+        using var cancellation = new CancellationTokenSource(Deadline);
+        using var caller = new ForkCaller(cancellation.Token);
+        int calls = 0;
+        using var tee = new StreamTee<Event>(destination =>
+        {
+            if (++calls <= 2) return new(0, false, Progress: true);
+            destination.Span[0] = new(1);
+            return new(1, true);
+        }, 2, 1, cancellation.Token, productionCaller: caller);
+        using var reader = tee.GetReader(0);
+        var errors = new ConcurrentQueue<Exception>();
+        Thread worker = Start(() =>
+        {
+            if (detach) Assert.Throws<ObjectDisposedException>(() => reader.Read());
+            else Assert.Equal(1, reader.Read()!.Number);
+        }, errors);
+        try
+        {
+            Blocked(tee);
+            Assert.True(tee.ProduceRequested());
+            if (detach)
+            {
+                reader.Dispose();
+                Assert.False(tee.ProduceRequested());
+                Assert.Equal(1, calls); // The second, idle reader is not demand.
+            }
+            else
+            {
+                Assert.True(tee.ProduceRequested());
+                Assert.True(tee.ProduceRequested());
+                Assert.False(tee.ProduceRequested());
+                Assert.Equal(3, calls);
+            }
+            Join(worker);
+            Assert.Empty(errors);
+        }
+        finally { cancellation.Cancel(); tee.Dispose(); Join(worker); }
+    }
+
+    [Theory]
     [InlineData(3)]
     [InlineData(4)]
     [InlineData(7)]

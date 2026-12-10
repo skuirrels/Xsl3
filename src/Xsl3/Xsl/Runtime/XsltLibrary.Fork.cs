@@ -25,9 +25,11 @@ public sealed partial class XsltLibrary
     public void X31Fork(IList<XPathItem> prongs, XPathItem focus, double capacity) =>
         RunForkCalls(prongs, focus, capacity, (i, runtime, function) => runtime.XsltFunctions.CallFunction(function));
 
+    // Projection only needs the caller and the prongs. Keep the extra-core threshold
+    // for optimistic waits and batched reader claims unchanged.
     public void X31ForkProjected(IList<XPathItem> prongs, XPathItem focus, double capacity, double projectionId) =>
         RunForkCalls(prongs, focus, capacity, (i, runtime, function) => runtime.XsltFunctions.CallFunction(function),
-            projection: ForkCaller.HasSpareProcessor(prongs.Count) && _runtime.ExternalContext.TraceListener == null && !_runtime.ExternalContext.HasTraceHandler
+            projection: (ForkCaller.HasSpareProcessor(prongs.Count) || Environment.ProcessorCount == prongs.Count + 1) && _runtime.ExternalContext.TraceListener == null && !_runtime.ExternalContext.HasTraceHandler
                 ? new ForkInputProjection((string?[])Constant((int)projectionId)) : null);
 
     private void RunForkCalls(IList<XPathItem> prongs, XPathItem focus, double capacity,

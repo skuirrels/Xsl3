@@ -26,9 +26,10 @@ internal sealed class StreamTee<T> : IDisposable where T : class
     private readonly int _slotMask;
     private readonly long[] _positions;
     private readonly Reader[] _readers;
+    private readonly int[]? _sourceWaiters;
     private int _active, _highWaterMark, _waiting, _waitingForSpace, _producerThread;
     private long _first, _next, _publicationVersion;
-    private bool _producing, _productionRequested, _complete;
+    private bool _producing, _productionRequested, _continuingEmptyBatch, _complete;
     private volatile bool _disposed;
     private ExceptionDispatchInfo? _fault;
 
@@ -57,6 +58,7 @@ internal sealed class StreamTee<T> : IDisposable where T : class
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(capacity);
         _readSource = readSource;
         _productionCaller = productionCaller;
+        _sourceWaiters = productionCaller == null ? null : new int[readers];
         _cancellation = cancellation;
         _slotMask = (capacity & (capacity - 1)) == 0 ? capacity - 1 : -1;
         _events = new T?[capacity];
@@ -215,7 +217,9 @@ internal sealed class StreamTee<T> : IDisposable where T : class
                         _productionRequested = true;
                         NotifyProduction();
                     }
-                    WaitForPublication(reader);
+                    _sourceWaiters![reader]++;
+                    try { WaitForPublication(reader); }
+                    finally { _sourceWaiters[reader]--; }
                     continue;
                 }
                 if (_producing || _next - _first == _events.Length)
@@ -278,12 +282,28 @@ internal sealed class StreamTee<T> : IDisposable where T : class
         {
             if (!_productionRequested || _producing || _complete || _disposed || _active == 0
                 || _cancellation.IsCancellationRequested || _next - _first == _events.Length) return false;
+            // An empty scan has not satisfied a waiting read. A detached
+            // reader, however, cannot keep caller-owned source demand alive.
+            if (_continuingEmptyBatch && !HasLiveSourceWaiter())
+            {
+                _productionRequested = _continuingEmptyBatch = false;
+                return false;
+            }
             available = _events.Length - (int)(_next - _first);
             _producing = true;
             _producerThread = Environment.CurrentManagedThreadId;
         }
         Produce(available);
         return true;
+    }
+
+    // Called under the gate. A waiter may not have resumed after publication;
+    // buffered input satisfies its request without another source scan.
+    private bool HasLiveSourceWaiter()
+    {
+        for (int reader = 0; reader < _positions.Length; reader++)
+            if (_sourceWaiters![reader] != 0 && Volatile.Read(ref _positions[reader]) == _next) return true;
+        return false;
     }
 
     // Only the pump's own synchronization signal runs here, never I/O or a prong callback.
@@ -314,8 +334,11 @@ internal sealed class StreamTee<T> : IDisposable where T : class
             lock (_gate)
             {
                 _producing = false;
-                _productionRequested = false;
                 _producerThread = 0;
+                _continuingEmptyBatch = _productionCaller != null && _productionRequested
+                    && batch.Count == 0 && batch.Progress && !batch.Complete && batch.Fault == null
+                    && fault == null && !_disposed && _active != 0;
+                _productionRequested = _continuingEmptyBatch;
                 if (!_disposed)
                 {
                     if (fault != null) { _fault = fault; _complete = true; }
@@ -338,10 +361,14 @@ internal sealed class StreamTee<T> : IDisposable where T : class
                     }
                 }
                 Array.Clear(_staging);
-                // Empty filtered scans still publish bounded source progress. A
-                // spinning reader must not lose this notification when next is unchanged.
-                Volatile.Write(ref _publicationVersion, _publicationVersion + 1);
-                Monitor.PulseAll(_gate);
+                // The caller pump rechecks its callback queue and cancellation
+                // between these bounded scans. There is nothing for a parked
+                // reader to consume until a nonempty or terminal batch arrives.
+                if (!_continuingEmptyBatch)
+                {
+                    Volatile.Write(ref _publicationVersion, _publicationVersion + 1);
+                    Monitor.PulseAll(_gate);
+                }
             }
         }
     }
