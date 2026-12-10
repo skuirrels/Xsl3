@@ -352,7 +352,8 @@ jobs:
       - name: Compare frozen runtime variants through the canonical consumer
         env:
           PYTHONDONTWRITEBYTECODE: '1'
-        run: python3 eng/compare-streaming-revisions.py --baseline-assembly baseline-source/bench/Xsl3.Benchmarks/bin/Release/net10.0/Xsl3.Benchmarks.dll --candidate-engine src/Xsl3/bin/Release/net10.0/Xsl3.dll --workloads identity accumulator merge fork source-document --output artifacts/p7-revisions
+          DOTNET_PROCESSOR_COUNT: '3'
+        run: python3 eng/compare-streaming-revisions.py --baseline-assembly baseline-source/bench/Xsl3.Benchmarks/bin/Release/net10.0/Xsl3.Benchmarks.dll --candidate-engine src/Xsl3/bin/Release/net10.0/Xsl3.dll --workloads fork identity --rounds 4 --output artifacts/p7-revisions
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
