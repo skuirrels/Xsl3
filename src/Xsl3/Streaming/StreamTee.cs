@@ -297,11 +297,12 @@ internal sealed class StreamTee<T> : IDisposable where T : class
         return true;
     }
 
-    // Called under the gate; multiple aliases may be waiting for the same reader.
+    // Called under the gate. A waiter may not have resumed after publication;
+    // buffered input satisfies its request without another source scan.
     private bool HasLiveSourceWaiter()
     {
         for (int reader = 0; reader < _positions.Length; reader++)
-            if (_sourceWaiters![reader] != 0 && _positions[reader] >= 0) return true;
+            if (_sourceWaiters![reader] != 0 && Volatile.Read(ref _positions[reader]) == _next) return true;
         return false;
     }
 
