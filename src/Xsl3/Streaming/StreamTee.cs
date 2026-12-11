@@ -1,6 +1,7 @@
 // Licensed under the MIT license. See LICENSE.TXT in the repository root.
 
 using System;
+using System.Diagnostics;
 using System.Runtime.ExceptionServices;
 using System.Runtime.CompilerServices;
 using System.Threading;
@@ -27,6 +28,7 @@ internal sealed class StreamTee<T> : IDisposable where T : class
     private readonly long[] _positions;
     private readonly Reader[] _readers;
     private readonly int[]? _sourceWaiters;
+    private long _profileReadWait, _profileSpin, _profilePark, _profileProduce, _profileBatches, _profileEvents, _profileWaits;
     private int _active, _highWaterMark, _waiting, _waitingForSpace, _producerThread;
     private long _first, _next, _publicationVersion;
     private bool _producing, _productionRequested, _continuingEmptyBatch, _complete;
@@ -238,6 +240,8 @@ internal sealed class StreamTee<T> : IDisposable where T : class
 
     private void WaitForPublication(int reader, bool waitingForSpace = false)
     {
+        long started = Stopwatch.GetTimestamp();
+        _profileWaits++;
         _waiting++;
         if (waitingForSpace) _waitingForSpace++;
         try
@@ -255,17 +259,20 @@ internal sealed class StreamTee<T> : IDisposable where T : class
                         && !_cancellation.IsCancellationRequested && Volatile.Read(ref _positions[reader]) >= 0
                         && spin.Continue()) { }
                 }
-                finally { Monitor.Enter(_gate); }
+                finally { Monitor.Enter(_gate); _profileSpin += Stopwatch.GetTimestamp() - started; }
                 // A publication, terminal state or reclaimed slot can arrive while
                 // the monitor is released. Recheck before parking to retain its pulse.
                 if (_publicationVersion != publication || _complete || _fault != null || _disposed || _cancellation.IsCancellationRequested
                     || _positions[reader] < 0 || _positions[reader] < _next
                     || waitingForSpace && !_producing && _next - _first < _events.Length) return;
             }
+            long parkStarted = Stopwatch.GetTimestamp();
             Monitor.Wait(_gate);
+            _profilePark += Stopwatch.GetTimestamp() - parkStarted;
         }
         finally
         {
+            _profileReadWait += Stopwatch.GetTimestamp() - started;
             _waiting--;
             if (waitingForSpace) _waitingForSpace--;
         }
@@ -317,6 +324,7 @@ internal sealed class StreamTee<T> : IDisposable where T : class
     {
         // Source I/O cannot hold the ring lock: slower readers must be able to consume
         // buffered events or detach while another prong is waiting for source data.
+        long profileStart = Stopwatch.GetTimestamp();
         Batch batch = default;
         ExceptionDispatchInfo? fault = null;
         try
@@ -333,6 +341,9 @@ internal sealed class StreamTee<T> : IDisposable where T : class
         {
             lock (_gate)
             {
+                _profileProduce += Stopwatch.GetTimestamp() - profileStart;
+                _profileBatches++;
+                _profileEvents += batch.Count;
                 _producing = false;
                 _producerThread = 0;
                 _continuingEmptyBatch = _productionCaller != null && _productionRequested
@@ -420,6 +431,7 @@ internal sealed class StreamTee<T> : IDisposable where T : class
             Monitor.PulseAll(_gate);
         }
         // Disposing a registration can wait for its callback, which also acquires the ring lock.
+        Console.Error.WriteLine($"TEE frequency={Stopwatch.Frequency} batches={_profileBatches} events={_profileEvents} waits={_profileWaits} wait={_profileReadWait} spin={_profileSpin} park={_profilePark} producer={_profileProduce}");
         _registration.Dispose();
     }
 }
