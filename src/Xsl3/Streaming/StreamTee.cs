@@ -27,7 +27,7 @@ internal sealed class StreamTee<T> : IDisposable where T : class
     private readonly long[] _positions;
     private readonly Reader[] _readers;
     private readonly int[]? _sourceWaiters;
-    private int _active, _highWaterMark, _waiting, _waitingForSpace, _producerThread;
+    private int _active, _highWaterMark, _waiting, _parked, _waitingForSpace, _producerThread;
     private long _first, _next, _publicationVersion;
     private bool _producing, _productionRequested, _continuingEmptyBatch, _complete;
     private volatile bool _disposed;
@@ -262,7 +262,11 @@ internal sealed class StreamTee<T> : IDisposable where T : class
                     || _positions[reader] < 0 || _positions[reader] < _next
                     || waitingForSpace && !_producing && _next - _first < _events.Length) return;
             }
-            Monitor.Wait(_gate);
+            // Update the parked count under the same monitor as publication.
+            // A spinning reader will recheck the version before it can park.
+            _parked++;
+            try { Monitor.Wait(_gate); }
+            finally { _parked--; }
         }
         finally
         {
@@ -367,7 +371,7 @@ internal sealed class StreamTee<T> : IDisposable where T : class
                 if (!_continuingEmptyBatch)
                 {
                     Volatile.Write(ref _publicationVersion, _publicationVersion + 1);
-                    Monitor.PulseAll(_gate);
+                    if (_parked != 0) Monitor.PulseAll(_gate);
                 }
             }
         }
