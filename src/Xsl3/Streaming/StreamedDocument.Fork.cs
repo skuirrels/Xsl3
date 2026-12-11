@@ -2,6 +2,7 @@
 
 using System;
 using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
 using System.Collections.Generic;
 using System.Threading;
 using System.Xml;
@@ -258,18 +259,35 @@ internal sealed partial class StreamedDocument
             return node == null ? null : new(node, end);
         }
 
-        private ForkProngs.SourceRead<ForkEvent> ReadProjected()
+        // Keep the existing source scan budget and demand checks, but call the
+        // projection directly for each logical event rather than through a delegate.
+        private StreamTee<ForkEvent>.Batch ReadProjectedBatch(StreamTee<ForkEvent> tee, Memory<ForkEvent?> destination,
+            CancellationToken cancellation)
         {
-            if (_source._projectedDiscard != null)
+            Span<ForkEvent?> items = destination.Span;
+            int accepted = 0;
+            try
             {
-                _source.ReadProjectedDiscard();
-                return default;
+                for (int scanned = 0; scanned < items.Length; scanned++)
+                {
+                    cancellation.ThrowIfCancellationRequested();
+                    if (tee.ActiveReaders == 0) return new(accepted, true);
+                    if (_source._projectedDiscard != null)
+                    {
+                        _source.ReadProjectedDiscard();
+                        continue;
+                    }
+                    Node? node = ReadNode(out bool end);
+                    if (node == null) return new(accepted, true);
+                    if (_projection!.Keep(node, end)) items[accepted++] = new(node, end);
+                    else if (!end) _source.BeginProjectedDiscard(node);
+                }
+                return new(accepted, false, Progress: items.Length != 0);
             }
-            Node? node = ReadNode(out bool end);
-            if (node == null) return new(null, true);
-            if (_projection!.Keep(node, end)) return new(new(node, end), false);
-            if (!end) _source.BeginProjectedDiscard(node);
-            return default;
+            catch (Exception error)
+            {
+                return new(accepted, true, ExceptionDispatchInfo.Capture(error));
+            }
         }
 
         internal void Run(IReadOnlyList<Action<StreamedNavigator, CancellationToken>> bodies, int capacity,
@@ -296,7 +314,8 @@ internal sealed partial class StreamedDocument
             try
             {
                 if (_projection == null) ForkProngs.Run(Read, prongs, capacity, effective, caller);
-                else ForkProngs.RunSource(ReadProjected, prongs, capacity, effective, caller);
+                else ForkProngs.RunSourceBatch((tee, destination) => ReadProjectedBatch(tee, destination, effective),
+                    prongs, capacity, effective, caller);
             }
             finally { Dispose(); }
         }

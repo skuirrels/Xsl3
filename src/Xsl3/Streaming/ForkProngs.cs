@@ -57,6 +57,35 @@ internal static class ForkProngs
         CancellationToken cancellation = default, ForkCaller? caller = null) where T : class
     {
         ArgumentNullException.ThrowIfNull(readSource);
+        RunSourceBatch<T>((tee, destination) =>
+        {
+            int count = 0, scanned = 0;
+            try
+            {
+                Span<T?> items = destination.Span;
+                while (scanned < items.Length)
+                {
+                    cancellation.ThrowIfCancellationRequested();
+                    if (tee.ActiveReaders == 0) return new(count, true);
+                    SourceRead<T> read = readSource();
+                    scanned++;
+                    if (read.Item != null) items[count++] = read.Item;
+                    if (read.Complete) return new(count, true);
+                }
+                return new(count, false, Progress: scanned != 0);
+            }
+            catch (Exception error)
+            {
+                return new(count, true, ExceptionDispatchInfo.Capture(error));
+            }
+        }, bodies, capacity, cancellation, caller);
+    }
+
+    internal static void RunSourceBatch<T>(Func<StreamTee<T>, Memory<T?>, StreamTee<T>.Batch> readBatch,
+        IReadOnlyList<Action<StreamTee<T>.Reader, CancellationToken>> bodies, int capacity,
+        CancellationToken cancellation, ForkCaller? caller) where T : class
+    {
+        ArgumentNullException.ThrowIfNull(readBatch);
         ArgumentNullException.ThrowIfNull(bodies);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(capacity);
         cancellation.ThrowIfCancellationRequested();
@@ -65,26 +94,8 @@ internal static class ForkProngs
         caller ??= ownedCaller!;
         caller.Start(bodies.Count);
         StreamTee<T>? sourceTee = null;
-        using var tee = sourceTee = new StreamTee<T>(destination => {
-            int count = 0, scanned = 0;
-            try
-            {
-                while (scanned < destination.Length)
-                {
-                    cancellation.ThrowIfCancellationRequested();
-                    if (sourceTee!.ActiveReaders == 0) return new StreamTee<T>.Batch(count, true);
-                    SourceRead<T> read = readSource();
-                    scanned++;
-                    if (read.Item != null) destination.Span[count++] = read.Item;
-                    if (read.Complete) return new StreamTee<T>.Batch(count, true);
-                }
-                return new StreamTee<T>.Batch(count, false, Progress: scanned != 0);
-            }
-            catch (Exception error)
-            {
-                return new StreamTee<T>.Batch(count, true, ExceptionDispatchInfo.Capture(error));
-            }
-        }, bodies.Count, capacity, cancellation, productionCaller: caller);
+        using var tee = sourceTee = new StreamTee<T>(destination => readBatch(sourceTee!, destination),
+            bodies.Count, capacity, cancellation, productionCaller: caller);
         RunProngs(tee, bodies, cancellation, caller);
     }
 
