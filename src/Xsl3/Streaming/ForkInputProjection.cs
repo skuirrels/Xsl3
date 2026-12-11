@@ -99,19 +99,34 @@ internal sealed class ForkInputProjection
             if (whole) shape = parent;
             else if (parent >= 0)
             {
-                int first = _shapes[parent].FirstChild, last = first + _shapes[parent].ChildCount - 1;
-                while (first <= last)
+                int first = _shapes[parent].FirstChild, count = _shapes[parent].ChildCount;
+                // The common path has only one continuation. Match its expanded
+                // name directly, retaining ordinal comparison for non-atomized input.
+                if (count == 1)
                 {
-                    int middle = first + (last - first) / 2, child = _children[middle];
-                    int comparison = CompareName(_shapes[child], node.LocalName, node.Namespace);
-                    if (comparison == 0) { shape = child; break; }
-                    if (comparison < 0) first = middle + 1;
-                    else last = middle - 1;
+                    int child = _children[first];
+                    if (_shapes[child].Local == node.LocalName && _shapes[child].Namespace == node.Namespace)
+                        shape = child;
                 }
+                else
+                    shape = FindChild(node, first, first + count - 1);
             }
             if (_path.Count == depth) _path.Add(shape);
             else _path[depth] = shape;
             return shape >= 0;
+        }
+
+        private int FindChild(StreamedDocument.Node node, int first, int last)
+        {
+            while (first <= last)
+            {
+                int middle = first + (last - first) / 2, child = _children[middle];
+                int comparison = CompareName(_shapes[child], node.LocalName, node.Namespace);
+                if (comparison == 0) return child;
+                if (comparison < 0) first = middle + 1;
+                else last = middle - 1;
+            }
+            return -1;
         }
     }
 }
