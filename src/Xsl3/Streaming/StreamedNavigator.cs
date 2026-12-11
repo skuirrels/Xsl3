@@ -226,12 +226,22 @@ internal sealed class StreamedNavigator : XPathNavigator
         var found = new HashSet<string>(StringComparer.Ordinal);
         var result = new List<StreamedDocument.Namespace>();
         for (StreamedDocument.Node? node = owner; node != null; node = node.Parent)
+        {
+            // A published ancestor scope has the same nearest-first declarations
+            // as the remaining walk, including empty bindings and original owners.
+            if (!ReferenceEquals(node, owner) && Volatile.Read(ref node.InScopeNamespaces) is { } inherited)
+            {
+                foreach (StreamedDocument.Namespace ns in inherited)
+                    if (found.Add(ns.Prefix)) result.Add(ns);
+                break;
+            }
             for (int i = node.Namespaces.Length - 1; i >= 0; i--)
             {
                 StreamedDocument.Namespace ns = node.Namespaces[i];
                 if (found.Add(ns.Prefix)) result.Add(ns);
             }
-        if (found.Add("xml")) result.Add(new("xml", "http://www.w3.org/XML/1998/namespace", -1));
+        }
+        if (found.Add("xml")) result.Add(s_xmlNamespaces[0]);
         StreamedDocument.Namespace[] scope = PublishNamespaces(owner, result.ToArray());
         return ReferenceEquals(owner, _node) ? scope : PublishNamespaces(_node, scope);
     }

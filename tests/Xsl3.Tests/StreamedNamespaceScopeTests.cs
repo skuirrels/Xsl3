@@ -1,6 +1,7 @@
 // Licensed under the MIT license. See LICENSE.TXT in the repository root.
 
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Xml;
@@ -88,5 +89,39 @@ public class StreamedNamespaceScopeTests
         nav.MoveToNext(); Enumerate(nav, XPathNamespaceScope.All);
         nav.MoveToNext(); Enumerate(nav, XPathNamespaceScope.All);
         return first;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AncestorScopesKeepNamespaceOrderShadowingAndOwners(bool warmAncestor)
+    {
+        using var reader = XmlReader.Create(new StringReader(
+            "<outer xmlns='urn:default' xmlns:a='urn:outer' xmlns:b='urn:inherited'>"
+            + "<middle xmlns:a='urn:middle'><inner xmlns='' xmlns:c='urn:local'><leaf/></inner></middle></outer>"));
+        using var doc = new StreamedDocument(reader);
+        var node = (StreamedNavigator)doc.CreateNavigator();
+        Assert.True(node.MoveToFirstChild()); // outer
+        if (warmAncestor) Assert.Equal("urn:outer", node.GetNamespacesInScope(XmlNamespaceScope.All)["a"]);
+        Assert.True(node.MoveToFirstChild()); // middle
+        if (warmAncestor) Assert.Equal("urn:middle", node.GetNamespacesInScope(XmlNamespaceScope.All)["a"]);
+        Assert.True(node.MoveToFirstChild()); // inner
+        Assert.Equal(new[] { ("c", "urn:local"), ("", ""), ("a", "urn:middle"), ("b", "urn:inherited") },
+            ReadScope(node, XPathNamespaceScope.ExcludeXml));
+        Assert.Equal(new[] { ("c", "urn:local"), ("", "") }, ReadScope(node, XPathNamespaceScope.Local));
+        Assert.False(node.GetNamespacesInScope(XmlNamespaceScope.All).ContainsKey(""));
+        Assert.True(node.MoveToFirstChild()); // leaf
+        Assert.Empty(ReadScope(node, XPathNamespaceScope.Local));
+        Assert.Equal(new[] { ("c", "urn:local"), ("", ""), ("a", "urn:middle"), ("b", "urn:inherited") },
+            ReadScope(node, XPathNamespaceScope.ExcludeXml));
+    }
+
+    private static List<(string, string)> ReadScope(XPathNavigator node, XPathNamespaceScope scope)
+    {
+        var cursor = node.Clone();
+        var names = new List<(string, string)>();
+        if (cursor.MoveToFirstNamespace(scope))
+            do { names.Add((cursor.LocalName, cursor.Value)); } while (cursor.MoveToNextNamespace(scope));
+        return names;
     }
 }
