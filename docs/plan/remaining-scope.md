@@ -911,9 +911,15 @@ in 1.x minor releases.
 9.4 **Release mechanics.** A version tag on main triggers the release workflow. The owner approves the
    protected `nuget` deployment. Once the public NuGet payloads match the tagged build, the workflow creates
    or completes the GitHub draft, verifies its assets and checksums, and publishes it. Stable releases are
-   eligible for **Latest**. Put release notes in `docs/releases/<version>.md`. If GitHub publication or
-   verification fails after NuGet succeeds, rerun the failed GitHub job using the same tag and build artifact.
-   Only the owner approves deployments. [Release workflow](../../.github/workflows/release.yml)
+   eligible for **Latest**. Put release notes in `docs/releases/<version>.md`. The workflow allows up to
+   18 minutes for NuGet package visibility and three minutes for each GitHub visibility check. If GitHub
+   publication or verification fails after NuGet succeeds, rerun the failed GitHub job using the same tag
+   and build artifact. Only the owner approves deployments. [Release workflow](../../.github/workflows/release.yml)
+
+   Every opened PR requires an independent, high-reasoning code review. Fix every actionable finding and
+   obtain a fresh independent review after changes. Before merging or releasing, verify that independent
+   review and green CI both apply to the exact final PR head. Author self-review and CI alone cannot
+   satisfy the independent review requirement.
 
 
 
