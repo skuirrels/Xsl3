@@ -115,6 +115,37 @@ public class XPath31EvaluationTests
         Assert.Equal(expected, Render(expression));
     }
 
+    [Fact]
+    public void LargeReplacementBoundsKeepSparseMatchesValid()
+    {
+        // The worst-case expansion exceeds Int32 without constructing a multi-gigabyte result.
+        string text = new('a', 1 << 16);
+        Assert.False(Xsl3.XPath31.Functions.FunctionLibrary.CanUseNativeReplacement(text.Length, text, 0));
+        Assert.Equal(text, Render("replace(., '^a+$', .)", AtomicValue.OfString(text)));
+    }
+
+    [Theory]
+    [InlineData("replace('ab a', '(a)(b)?', '$2$1:$0')", "ba:ab a:a")]
+    [InlineData("replace('a', '(a)', '$10/$9')", "a0/")]
+    [InlineData("replace('abcdefghij', '(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)', '$10')", "j")]
+    [InlineData("replace('a', '(a)', '\\$1\\\\$1')", "$1\\a")]
+    [InlineData("replace('a', 'a', '$0\\', 'q')", "$0\\")]
+    [InlineData("replace('aA', '(a)', '$1!', 'i')", "a!A!")]
+    [InlineData("string-join(tokenize(',a,,b,', '(,)'), '|')", "|a||b|")]
+    [InlineData("tokenize('word', '\\s+')", "word")]
+    [InlineData("string-join(tokenize('a😀b😀c', '[😀]'), '|')", "a|b|c")]
+    [InlineData("count(tokenize('', '\\s+'))", "0")]
+    public void RegexReplacementAndTokenBoundaries(string expression, string expected) =>
+        Assert.Equal(expected, Render(expression));
+
+    [Theory]
+    [InlineData("replace('x', 'z', '$&')", "FORX0004")]
+    [InlineData("replace('x', 'z', '\\x')", "FORX0004")]
+    [InlineData("replace('x', 'z*', '$')", "FORX0003")]
+    [InlineData("tokenize('', 'a*')", "FORX0003")]
+    public void RegexErrorsPrecedeEmptyOrUnmatchedResults(string expression, string code) =>
+        Assert.Equal(code, Assert.Throws<XdmException>(() => Render(expression)).Code);
+
     [Theory]
     [InlineData("/doc/a", "x y")]
     [InlineData("//a", "x y z")]

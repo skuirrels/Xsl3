@@ -455,19 +455,24 @@ namespace Xsl3.Runtime
         /// <summary>A matching or non-matching substring of xsl:analyze-string.</summary>
         internal sealed class Segment : AtomicValue
         {
-            public Segment(string text, Match? match) : base(AtomicTypes.String)
+            private string? _text;
+
+            public Segment(string text) : base(AtomicTypes.String)
             {
-                Text = text;
+                _text = text;
+            }
+
+            public Segment(Match match) : base(AtomicTypes.String)
+            {
                 Match = match;
             }
 
-            public string Text { get; }
-
             public Match? Match { get; }
 
-            public override string Value => Text;
+            // A matching branch can use only regex-group() and never read the entire match.
+            public override string Value => _text ??= Match!.Value;
 
-            public override object ClrValue => Text;
+            public override object ClrValue => Value;
         }
 
         /// <summary>The input split into matching and non-matching substrings, in order (XSLT 3.0 §15.1).</summary>
@@ -500,21 +505,21 @@ namespace Xsl3.Runtime
             {
                 if (m.Index > pos)
                 {
-                    segments.Add(new Segment(s[pos..m.Index], null));
+                    segments.Add(new Segment(s[pos..m.Index]));
                 }
-                segments.Add(new Segment(m.Value, m));
+                segments.Add(new Segment(m));
                 pos = m.Index + m.Length;
             }
             if (pos < s.Length)
             {
-                segments.Add(new Segment(s[pos..], null));
+                segments.Add(new Segment(s[pos..]));
             }
             return segments;
         }
 
         public bool X31SegmentIsMatch(XPathItem segment) => ((Segment)segment).Match != null;
 
-        public XPathItem X31SegmentString(XPathItem segment) => AtomicValue.OfString(((Segment)segment).Text);
+        public XPathItem X31SegmentString(XPathItem segment) => AtomicValue.OfString(segment.Value);
 
         /// <summary>regex-group(n) inside xsl:matching-substring: the nth captured group, "" if absent.</summary>
         public XPathItem X31SegmentGroup(XPathItem segment, IList<XPathItem> n)

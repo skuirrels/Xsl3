@@ -353,6 +353,19 @@ public class Xslt30Tests
             "<xsl:template match='/'><out><xsl:sequence><xsl:value-of select='1'/><xsl:text>|</xsl:text><xsl:value-of select='2'/></xsl:sequence></out></xsl:template>"));
 
     [Fact]
+    public void AnalyzeStringKeepsTheContextStringDistinctFromItsCaptures() =>
+        Assert.Equal("<out>[Ab:Ab:A:b]-[Cd:Cd:C:d]</out>", Run("""
+            <xsl:template match="/">
+              <out>
+                <xsl:analyze-string select="'Ab-Cd'" regex="([A-Z])([a-z])">
+                  <xsl:matching-substring>[<xsl:value-of select="., string(.), regex-group(1), regex-group(2)" separator=":"/>]</xsl:matching-substring>
+                  <xsl:non-matching-substring><xsl:value-of select="."/></xsl:non-matching-substring>
+                </xsl:analyze-string>
+              </out>
+            </xsl:template>
+            """));
+
+    [Fact]
     public void AnalyzeStringRegexMayMatchTheEmptyStringIn30() =>
         // The CSV example of XSLT 3.0 §15.1: an empty field is a zero-length match.
         Assert.Equal("<out>[a][][b]</out>", Run(

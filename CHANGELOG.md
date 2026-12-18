@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## [1.3.12](https://github.com/skuirrels/Xsl3/releases/tag/v1.3.12) — 2026-12-18
+
+- Reduce allocations in XPath `tokenize()` and `replace()` and defer construction of the full
+  matched string in `xsl:analyze-string` until the stylesheet reads it. Repeated regex lookups
+  skip the cache size check on hits.
+
 ## [1.3.6](https://github.com/skuirrels/Xsl3/releases/tag/v1.3.6) — 2026-11-30
 
 - Preserve parsed DTD unparsed-entity declarations when XSLT 2.0+ copies a document node into a

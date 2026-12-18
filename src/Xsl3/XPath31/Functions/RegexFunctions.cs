@@ -53,12 +53,18 @@ namespace Xsl3.XPath31.Functions
 
         public static XPathRegex Get(string pattern, string flags)
         {
+            // Count requires a snapshot of all dictionary partitions. Only check capacity on a miss.
+            var key = (pattern, flags, Xsl3.Runtime.XmlQueryRuntime.RegexTimeout);
+            if (s_cache.TryGetValue(key, out XPathRegex? cached))
+            {
+                return cached;
+            }
             if (s_cache.Count > 1000)
             {
                 s_cache.Clear();
             }
             // Within a transformation with a Timeout, matches stop at it (XmlQueryRuntime.RegexTimeout).
-            return s_cache.GetOrAdd((pattern, flags, Xsl3.Runtime.XmlQueryRuntime.RegexTimeout), key => Compile(key.Item1, key.Item2, key.Item3 ?? Regex.InfiniteMatchTimeout));
+            return s_cache.GetOrAdd(key, static k => Compile(k.Item1, k.Item2, k.Item3 ?? Regex.InfiniteMatchTimeout));
         }
 
         private static XPathRegex Compile(string pattern, string flags, System.TimeSpan timeout)
@@ -539,10 +545,44 @@ namespace Xsl3.XPath31.Functions
             return re;
         }
 
+        // .NET can reuse its parsed replacement when the two replacement syntaxes agree.
+        // XPath has its own escaping and consumes only the longest valid group-number prefix.
+        internal static bool CanUseNativeReplacement(int inputLength, string replacement, int groupCount)
+        {
+            // Native replacement can wrap its result length for large expansions. Each match
+            // consumes input, and each reference expands to at most the length of its match.
+            // Keep the XPath evaluator for a potentially oversized result, including sparse matches.
+            if ((long)inputLength * replacement.Length > int.MaxValue)
+            {
+                return false;
+            }
+            for (int i = 0; i < replacement.Length; i++)
+            {
+                if (replacement[i] == '\\') return false;
+                if (replacement[i] != '$') continue;
+                i++;
+                if (i == replacement.Length || !char.IsAsciiDigit(replacement[i]) || replacement[i] - '0' > groupCount)
+                    return false;
+                if (i + 1 < replacement.Length && char.IsAsciiDigit(replacement[i + 1]))
+                    return false;
+            }
+            return true;
+        }
+
         private static string Replace(string input, string pattern, string replacement, string flags)
         {
             XPathRegex re = NonEmptyMatching(pattern, flags);
             bool literal = flags.Contains('q');
+            if (!literal && CanUseNativeReplacement(input.Length, replacement, re.GroupCount))
+            {
+                return re.For(input).Replace(input, replacement);
+            }
+            return ReplaceXPath(input, re, replacement, literal);
+        }
+
+        // Keep the match evaluator's captured state off the native replacement path.
+        private static string ReplaceXPath(string input, XPathRegex re, string replacement, bool literal)
+        {
             // Parse the replacement once: literal text and $N group references.
             var parts = new List<(string? Text, int Group)>();
             var text = new StringBuilder();
@@ -651,12 +691,17 @@ namespace Xsl3.XPath31.Functions
             {
                 return Empty;
             }
-            var tokens = new List<XPathItem>();
+            List<XPathItem>? tokens = null;
             int pos = 0;
-            for (Match m = re.For(input).Match(input); m.Success; m = m.NextMatch())
+            foreach (ValueMatch m in re.For(input).EnumerateMatches(input))
             {
+                tokens ??= new List<XPathItem>();
                 tokens.Add(AtomicValue.OfString(input[pos..m.Index]));
                 pos = m.Index + m.Length;
+            }
+            if (tokens == null)
+            {
+                return Str(input);
             }
             tokens.Add(AtomicValue.OfString(input[pos..]));
             return tokens;
