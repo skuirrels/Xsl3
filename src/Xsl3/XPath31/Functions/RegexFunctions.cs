@@ -570,7 +570,12 @@ namespace Xsl3.XPath31.Functions
             {
                 return re.For(input).Replace(input, replacement);
             }
+            return ReplaceXPath(input, re, replacement, literal);
+        }
 
+        // Keep the match evaluator's captured state off the native replacement path.
+        private static string ReplaceXPath(string input, XPathRegex re, string replacement, bool literal)
+        {
             // Parse the replacement once: literal text and $N group references.
             var parts = new List<(string? Text, int Group)>();
             var text = new StringBuilder();
@@ -679,12 +684,17 @@ namespace Xsl3.XPath31.Functions
             {
                 return Empty;
             }
-            var tokens = new List<XPathItem>();
+            List<XPathItem>? tokens = null;
             int pos = 0;
             foreach (ValueMatch m in re.For(input).EnumerateMatches(input))
             {
+                tokens ??= new List<XPathItem>();
                 tokens.Add(AtomicValue.OfString(input[pos..m.Index]));
                 pos = m.Index + m.Length;
+            }
+            if (tokens == null)
+            {
+                return Str(input);
             }
             tokens.Add(AtomicValue.OfString(input[pos..]));
             return tokens;
