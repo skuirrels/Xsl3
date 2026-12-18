@@ -116,6 +116,28 @@ public class XPath31EvaluationTests
     }
 
     [Theory]
+    [InlineData("replace('ab a', '(a)(b)?', '$2$1:$0')", "ba:ab a:a")]
+    [InlineData("replace('a', '(a)', '$10/$9')", "a0/")]
+    [InlineData("replace('abcdefghij', '(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)', '$10')", "j")]
+    [InlineData("replace('a', '(a)', '\\$1\\\\$1')", "$1\\a")]
+    [InlineData("replace('a', 'a', '$0\\', 'q')", "$0\\")]
+    [InlineData("replace('aA', '(a)', '$1!', 'i')", "a!A!")]
+    [InlineData("string-join(tokenize(',a,,b,', '(,)'), '|')", "|a||b|")]
+    [InlineData("tokenize('word', '\\s+')", "word")]
+    [InlineData("string-join(tokenize('a😀b😀c', '[😀]'), '|')", "a|b|c")]
+    [InlineData("count(tokenize('', '\\s+'))", "0")]
+    public void RegexReplacementAndTokenBoundaries(string expression, string expected) =>
+        Assert.Equal(expected, Render(expression));
+
+    [Theory]
+    [InlineData("replace('x', 'z', '$&')", "FORX0004")]
+    [InlineData("replace('x', 'z', '\\x')", "FORX0004")]
+    [InlineData("replace('x', 'z*', '$')", "FORX0003")]
+    [InlineData("tokenize('', 'a*')", "FORX0003")]
+    public void RegexErrorsPrecedeEmptyOrUnmatchedResults(string expression, string code) =>
+        Assert.Equal(code, Assert.Throws<XdmException>(() => Render(expression)).Code);
+
+    [Theory]
     [InlineData("/doc/a", "x y")]
     [InlineData("//a", "x y z")]
     [InlineData("//a/@n", "1 2 3")]
