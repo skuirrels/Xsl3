@@ -547,8 +547,15 @@ namespace Xsl3.XPath31.Functions
 
         // .NET can reuse its parsed replacement when the two replacement syntaxes agree.
         // XPath has its own escaping and consumes only the longest valid group-number prefix.
-        private static bool CanUseNativeReplacement(string replacement, int groupCount)
+        internal static bool CanUseNativeReplacement(int inputLength, string replacement, int groupCount)
         {
+            // Native replacement can wrap its result length for large expansions. Each match
+            // consumes input, and each reference expands to at most the length of its match.
+            // Keep the XPath evaluator for a potentially oversized result, including sparse matches.
+            if ((long)inputLength * replacement.Length > int.MaxValue)
+            {
+                return false;
+            }
             for (int i = 0; i < replacement.Length; i++)
             {
                 if (replacement[i] == '\\') return false;
@@ -566,7 +573,7 @@ namespace Xsl3.XPath31.Functions
         {
             XPathRegex re = NonEmptyMatching(pattern, flags);
             bool literal = flags.Contains('q');
-            if (!literal && CanUseNativeReplacement(replacement, re.GroupCount))
+            if (!literal && CanUseNativeReplacement(input.Length, replacement, re.GroupCount))
             {
                 return re.For(input).Replace(input, replacement);
             }

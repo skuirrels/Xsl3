@@ -115,6 +115,15 @@ public class XPath31EvaluationTests
         Assert.Equal(expected, Render(expression));
     }
 
+    [Fact]
+    public void LargeReplacementBoundsKeepSparseMatchesValid()
+    {
+        // The worst-case expansion exceeds Int32 without constructing a multi-gigabyte result.
+        string text = new('a', 1 << 16);
+        Assert.False(Xsl3.XPath31.Functions.FunctionLibrary.CanUseNativeReplacement(text.Length, text, 0));
+        Assert.Equal(text, Render("replace(., '^a+$', .)", AtomicValue.OfString(text)));
+    }
+
     [Theory]
     [InlineData("replace('ab a', '(a)(b)?', '$2$1:$0')", "ba:ab a:a")]
     [InlineData("replace('a', '(a)', '$10/$9')", "a0/")]
