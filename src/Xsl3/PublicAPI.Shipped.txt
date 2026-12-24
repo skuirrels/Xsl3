@@ -718,6 +718,7 @@ Xsl3.Runtime.XsltLibrary.X31Validate(System.Collections.Generic.IList<System.Xml
 Xsl3.Runtime.XsltLibrary.X31ValueCompare(System.Collections.Generic.IList<System.Xml.XPath.XPathItem!>! left, System.Collections.Generic.IList<System.Xml.XPath.XPathItem!>! right, double op, double sc) -> System.Collections.Generic.IList<System.Xml.XPath.XPathItem!>!
 Xsl3.Runtime.XsltLibrary.X31Variable(string! localName, string! namespaceUri) -> System.Collections.Generic.IList<System.Xml.XPath.XPathItem!>!
 Xsl3.Runtime.XsltLibrary.X31Wrap(System.Collections.Generic.IList<System.Xml.XPath.XPathItem!>! value) -> System.Xml.XPath.XPathItem!
+Xsl3.Runtime.XsltLibrary.X31WrapSortKey(System.Collections.Generic.IList<System.Xml.XPath.XPathItem!>! value) -> System.Xml.XPath.XPathItem!
 Xsl3.Runtime.XsltLibrary.X31YesNo(string! value, string! attribute) -> bool
 Xsl3.Tree.CompactDocument
 Xsl3.Tree.CompactDocument.CreateNavigator() -> System.Xml.XPath.XPathNavigator!
