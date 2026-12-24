@@ -116,6 +116,23 @@ public class Xslt30Tests
             """, "<doc><u>bad</u></doc>"));
     }
 
+    [Fact]
+    public void NumericAndSecondarySortKeysKeepTiesInDocumentOrder() =>
+        Assert.Equal("<o>cadbefg</o>", Run("""
+            <xsl:template match="/r">
+              <o><xsl:for-each select="p">
+                <xsl:sort select="xs:double(@n)" order="descending"/>
+                <xsl:sort select="@k"/>
+                <xsl:value-of select="@id"/>
+              </xsl:for-each></o>
+            </xsl:template>
+            """, """
+            <r>
+              <p id="a" n="1.25" k="a"/><p id="b" n="1.25" k="b"/><p id="c" n="INF" k="a"/>
+              <p id="d" n="1.25" k="a"/><p id="e" n="-0" k="a"/><p id="f" n="0" k="a"/><p id="g" n="NaN" k="a"/>
+            </r>
+            """));
+
     /// <summary>
     /// Sort keys of number(...) (P4: native doubles): NaN first (last descending), -0 equal to 0 (stable), and as
     /// the general encoding orders them with data-type="number".

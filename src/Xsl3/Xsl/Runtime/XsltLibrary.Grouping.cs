@@ -178,7 +178,12 @@ namespace Xsl3.Runtime
             }
             long bits = System.BitConverter.DoubleToInt64Bits(d);
             ulong ordered = bits < 0 ? ~(ulong)bits : (ulong)bits ^ 0x8000000000000000UL;
-            return "2" + ordered.ToString("X16", CultureInfo.InvariantCulture);
+            // The numeric prefix and exactly sixteen hex digits fit in one allocation.
+            return string.Create(17, ordered, static (span, value) =>
+            {
+                span[0] = '2';
+                value.TryFormat(span[1..], out _, "X16", CultureInfo.InvariantCulture);
+            });
         }
 
         private static string DecimalKey(decimal d) => NumberKey((double)d).Substring(1);

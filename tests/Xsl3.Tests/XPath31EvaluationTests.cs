@@ -37,6 +37,26 @@ public class XPath31EvaluationTests
         string.Join(" ", Eval(expression, context).Select(i => i.Value));
 
     [Theory]
+    [InlineData("sort(('xx', 'a', 'b', 'yy'), (), function($s) { string-length($s) - 2 })", "a b xx yy")]
+    [InlineData("sort((4, 2, 3, 1), (), function($n) { 0 })", "4 2 3 1")]
+    [InlineData("sort((-2147483647, -2147483648), (), function($n) { $n })", "-2147483648 -2147483647")]
+    [InlineData("sort((2147483647, -2147483648), (), function($n) { $n })", "-2147483648 2147483647")]
+    [InlineData("sort((9007199254740993, 9007199254740992, 1), (), function($n) { $n })", "1 9007199254740992 9007199254740993")]
+    [InlineData("sort((2, 1, 1.5, xs:double('NaN')), (), function($n) { $n })", "NaN 1 1.5 2")]
+    [InlineData("sort((3, 2, 1, 0), (), function($n) { if ($n = 0) then () else if ($n = 1) then 1 else (1, $n) })", "0 1 2 3")]
+    [InlineData("sort((2, 1, 3), (), function($n) { if ($n = 1) then [1] else $n })", "1 2 3")]
+    [InlineData("sort(('b', 'a', 'A'), 'http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive', function($s) { $s })", "a A b")]
+    [InlineData("array:sort([(3, 4), 2, 1], (), function($m) { count($m) })?*", "2 1 3 4")]
+    public void StableSortByFunction(string expression, string expected) =>
+        Assert.Equal(expected, Render(expression));
+
+    [Theory]
+    [InlineData("sort((1, 2, 'x'), (), function($n) { $n })", "XPTY0004")]
+    [InlineData("sort((2, 1), 'urn:unknown-collation', function($n) { $n })", "FOCH0002")]
+    public void SortByFunctionErrors(string expression, string code) =>
+        Assert.Equal(code, Assert.Throws<XdmException>(() => Render(expression)).Code);
+
+    [Theory]
     [InlineData("1 + 2", "3")]
     [InlineData("string-to-codepoints(xs:string(xs:untypedAtomic('a' || codepoints-to-string(10) || 'b')))", "97 10 98")] // xs:string preserves whitespace
     [InlineData("(1, 2, 3)", "1 2 3")]

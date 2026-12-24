@@ -10,11 +10,14 @@ intermediate representation) and is growing it into a conformant XSLT 3.0 / XPat
 faster than stock on XSLT 1.0 and aims to be clearly faster than SaxonCS on 2.0/3.0.
 The full design is in [SPEC.md](SPEC.md).
 
-> **1.3.12 supports .NET 11 applications.** XSLT 1.0 behaves as stock `System.Xml.Xsl`.
+> **1.3.13 supports .NET 11 applications.** XSLT 1.0 behaves as stock `System.Xml.Xsl`.
 > XSLT 2.0 and XPath 3.1 are implemented. Schema awareness is available through
 > `XsltSettings.SchemaAware`. Find the packages on NuGet
 > ([Xsl3](https://www.nuget.org/packages/Xsl3), [Xsl3.Build](https://www.nuget.org/packages/Xsl3.Build),
 > [Xsl3.Cli](https://www.nuget.org/packages/Xsl3.Cli)) and on [GitHub](https://github.com/skuirrels/Xsl3/releases).
+
+Version 1.3.13 reduces temporary allocations for numeric `xsl:sort` keys and uses stable
+counting sort for closely spaced integer keys returned by a key function in `fn:sort` or `array:sort`.
 
 Set `XsltSettings.StreamedExecution = true` before compiling or loading eligible stylesheet source
 through either API to try forward execution. Set it to `false` to select trees. The default,
@@ -27,7 +30,7 @@ Streaming remains experimental with `supports-streaming = no`. Supported streami
 the original Phase 7 memory and throughput gates.
 
 Update `Xsl3`, `Xsl3.Build` and `Xsl3.Cli` together and regenerate saved stylesheets with matching
-packages. See the [changelog](CHANGELOG.md), [1.3.12 release notes](docs/releases/1.3.12.md) and
+packages. See the [changelog](CHANGELOG.md), [1.3.13 release notes](docs/releases/1.3.13.md) and
 [Phase 7 handoff](docs/plan/p7-handoff.md).
 
 ## Current Status

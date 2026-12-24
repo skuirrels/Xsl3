@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## [1.3.13](https://github.com/skuirrels/Xsl3/releases/tag/v1.3.13) — 2026-12-24
+
+- Avoid wrapping single atomic sort keys in arrays. Use stable counting sort when a key
+  function in `fn:sort` or `array:sort` returns closely spaced integers.
+- Format numeric `xsl:sort` keys directly into the result string, saving a temporary string.
+
 ## [1.3.12](https://github.com/skuirrels/Xsl3/releases/tag/v1.3.12) — 2026-12-18
 
 - Reduce allocations in XPath `tokenize()` and `replace()` and defer construction of the full
