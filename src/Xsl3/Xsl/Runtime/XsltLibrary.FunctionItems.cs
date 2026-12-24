@@ -631,7 +631,12 @@ namespace Xsl3.Runtime
 
         public IList<XPathItem> X31MapGet(IList<XPathItem> map, IList<XPathItem> key) => ((MapItem)map[0]).Get((AtomicValue)key[0]) ?? Sequences.Empty;
 
-        /// <summary>fn:sort#3 and array:sort#3: the items in the order of their keys (each key wrapped by X31Wrap).</summary>
+        // Keep one item per key. A single atom is immutable and needs no array wrapper. All other
+        // results still need a snapshot, including an array returned as the key itself.
+        public XPathItem X31WrapSortKey(IList<XPathItem> value) =>
+            value.Count == 1 && value[0] is AtomicValue atom ? atom : X31Wrap(value);
+
+        /// <summary>fn:sort#3 and array:sort#3: the items in the order of their keys.</summary>
         public IList<XPathItem> X31SortByKeys(IList<XPathItem> items, IList<XPathItem> wrappedKeys, IList<XPathItem> collation, double sc)
         {
             FunctionContext c = X31ContextFor(sc);
@@ -639,8 +644,49 @@ namespace Xsl3.Runtime
             {
                 c = c.WithDefaultCollation(Collation.Resolve(((AtomicValue)collation[0]).Value));
             }
-            int[] order = FunctionLibrary.SortOrder(wrappedKeys.Select(k => Sequences.Atomize(((ArrayItem)k)[0])).ToList(), c);
+            if (SortDenseIntegers(items, wrappedKeys) is { } sorted)
+            {
+                return sorted;
+            }
+            int[] order = FunctionLibrary.SortOrder(wrappedKeys.Select(k =>
+                k is AtomicValue ? Sequences.One(k) : Sequences.Atomize(((ArrayItem)k)[0])).ToList(), c);
             return order.Select(i => items[i]).ToList();
+        }
+
+        // A stable counting sort for dense integer keys (e.g. lengths). Bound the bucket
+        // count by the input size. Wider integers and non-singleton keys keep the XDM comparer.
+        private static XPathItem[]? SortDenseIntegers(IList<XPathItem> items, IList<XPathItem> keys)
+        {
+            if (keys.Count < 2) return null;
+            int min = int.MaxValue, max = int.MinValue;
+            for (int i = 0; i < keys.Count; i++)
+            {
+                if (keys[i] is not IntegerValue v || v.Integer < int.MinValue || v.Integer > int.MaxValue)
+                    return null;
+
+                int key = (int)v.Integer;
+                min = System.Math.Min(min, key);
+                max = System.Math.Max(max, key);
+                if ((long)max - min >= keys.Count) return null;
+            }
+
+            var offsets = new int[max - min + 1];
+            for (int i = 0; i < keys.Count; i++)
+                offsets[(int)((IntegerValue)keys[i]).Integer - min]++;
+
+            int start = 0;
+            for (int i = 0; i < offsets.Length; i++)
+            {
+                int count = offsets[i];
+                offsets[i] = start;
+                start += count;
+            }
+
+            // Fill each bucket in input order so that ties remain stable.
+            var result = new XPathItem[keys.Count];
+            for (int i = 0; i < keys.Count; i++)
+                result[offsets[(int)((IntegerValue)keys[i]).Integer - min]++] = items[i];
+            return result;
         }
     }
 }
