@@ -1,45 +1,45 @@
-name: Performance (nightly)
-
-# The full benchmark corpus (remaining-scope 1.7): the XSLT 3.0 micro suite at 1 KB, 1 MB and 100 MB, and the rewritten
-# pairs against stock System.Xml.Xsl. Recorded as an artifact; the gate on pull requests is ci.yml's perf job.
-
-on:
-  schedule:
-    - cron: "0 3 * * *"
-  workflow_dispatch:
-
+name: Transform performance comparison
+on: workflow_dispatch
 permissions:
   contents: read
-
 jobs:
-  benchmarks:
+  compare:
     runs-on: ubuntu-latest
+    timeout-minutes: 50
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
         with:
           dotnet-version: |
             8.0.x
             10.0.x
-
-      - run: dotnet build bench/Xsl3.Benchmarks -c Release -f net10.0
-
-      - name: Micro suite
+      - name: Freeze baseline and candidate
         run: |
-          mkdir -p artifacts/perf
-          dotnet bench/Xsl3.Benchmarks/bin/Release/net10.0/Xsl3.Benchmarks.dll micro --sizes 1kb,1mb,100mb --json artifacts/perf/micro.json | tee artifacts/perf/micro.txt
-
-      - name: TEI Stylesheets
-        run: |
-          eng/fetch-bench.sh
-          dotnet bench/Xsl3.Benchmarks/bin/Release/net10.0/Xsl3.Benchmarks.dll tei | tee artifacts/perf/tei.txt
-
-      - name: Rewritten pairs
-        run: dotnet bench/Xsl3.Benchmarks/bin/Release/net10.0/Xsl3.Benchmarks.dll pairs | tee artifacts/perf/pairs.txt
-
-      - uses: actions/upload-artifact@v4
+          set -eu
+          mkdir evidence
+          git rev-parse HEAD HEAD:src/Xsl3 v1.3.13^{commit} | tee evidence/source.txt
+          test "$(git rev-parse v1.3.13^{commit})" = 6686c642f9b533c7a218ec97c286098a0f4891d0
+          git worktree add --detach ../baseline v1.3.13
+          git diff --exit-code v1.3.13 HEAD -- bench
+          dotnet build ../baseline/bench/Xsl3.Benchmarks -f net10.0 -c Release
+          dotnet build eng/TransformProbe/PerfProbe.csproj -c Release -o evidence/base -p:BenchmarkDir="$PWD/../baseline/bench/Xsl3.Benchmarks/bin/Release/net10.0"
+          dotnet build src/Xsl3 -c Release -f net10.0
+          cp -a evidence/base evidence/batch
+          cp src/Xsl3/bin/Release/net10.0/Xsl3.dll evidence/batch/
+          sha256sum evidence/{base,batch}/{Xsl3,PerfProbe}.dll | tee evidence/binaries.txt
+          for n in 2200 22000 44000; do
+            dotnet evidence/base/PerfProbe.dll gen "$n" "evidence/orders-$n.xml"
+          done
+      - name: Interleaved pairs with default tiering
+        run: python3 eng/TransformProbe/compare.py evidence final batch | tee evidence/results.txt
+        shell: bash
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: perf-nightly
-          path: artifacts/perf
+          name: transform-evidence
+          path: |
+            evidence/*.txt
+            evidence/*.json

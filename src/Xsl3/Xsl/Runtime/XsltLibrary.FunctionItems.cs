@@ -356,8 +356,13 @@ namespace Xsl3.Runtime
             for (int k = 0; k < n; k++)
             {
                 XPathItem item = items[left ? k : n - 1 - k];
-                IList<XPathItem> value = wrapped ? ((ArrayItem)item)[0] : Sequences.One(item);
-                acc = Copy(left ? CallFunction(f, acc, value) : CallFunction(f, value, acc));
+                // Xsl3 (P4): the previous result is already a private snapshot. Give
+                // the call that snapshot and one owned copy of the input member.
+                var call = new PendingCall(f);
+                if (left) AddOwnedCallArgument(call, acc);
+                AddOwnedCallArgument(call, wrapped ? Copy(((ArrayItem)item)[0]) : Sequences.One(Unshare(item)));
+                if (!left) AddOwnedCallArgument(call, acc);
+                acc = Copy(InvokeCall(call));
             }
             return acc;
         }
