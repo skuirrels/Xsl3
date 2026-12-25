@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## [1.3.14](https://github.com/skuirrels/Xsl3/releases/tag/v1.3.14) — 2026-12-25
+
+- Reduce temporary allocations in `translate()` and avoid building a second lookup table
+  for map constructors. JSON output skips redundant name checks for maps known to have
+  distinct string keys.
+- Share immutable entries across map updates, avoid duplicate copies of fold arguments,
+  and reuse the decimal range bound in integer casts, comparisons and map lookups.
+
 ## [1.3.13](https://github.com/skuirrels/Xsl3/releases/tag/v1.3.13) — 2026-12-24
 
 - Avoid wrapping single atomic sort keys in arrays. Use stable counting sort when a key

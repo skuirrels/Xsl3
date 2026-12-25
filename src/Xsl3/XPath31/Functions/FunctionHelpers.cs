@@ -60,26 +60,35 @@ namespace Xsl3.XPath31.Functions
         /// <summary>fn:translate, by code point. Characters of $mapString beyond $transString's length are removed.</summary>
         public static string Translate(string s, string map, string trans)
         {
-            var mapping = new Dictionary<int, int>();
-            int[] from = Of(map).ToArray(), to = Of(trans).ToArray();
-            for (int i = 0; i < from.Length; i++)
+            // Xsl3 (P4): for short BMP inputs, IndexOf finds the first mapping directly.
+            // Bound both the stack space and the amount of scanning per character.
+            if (s.Length <= 256 && map.Length <= 16 && !HasSurrogates(s) && !HasSurrogates(map) && !HasSurrogates(trans))
             {
-                mapping.TryAdd(from[i], i < to.Length ? to[i] : -1);
+                System.Span<char> buffer = stackalloc char[s.Length];
+                int written = 0;
+                foreach (char c in s)
+                {
+                    int i = map.IndexOf(c);
+                    if (i < 0) buffer[written++] = c;
+                    else if (i < trans.Length) buffer[written++] = trans[i];
+                }
+                return new string(buffer[..written]);
+            }
+
+            var mapping = new Dictionary<int, int>();
+            var replacements = trans.EnumerateRunes();
+            foreach (Rune source in map.EnumerateRunes())
+            {
+                // Even a duplicate source character consumes a replacement position.
+                mapping.TryAdd(source.Value, replacements.MoveNext() ? replacements.Current.Value : -1);
             }
             var sb = new StringBuilder(s.Length);
-            foreach (int cp in Of(s))
+            foreach (Rune r in s.EnumerateRunes())
             {
-                if (mapping.TryGetValue(cp, out int replacement))
-                {
-                    if (replacement >= 0)
-                    {
-                        sb.Append(char.ConvertFromUtf32(replacement));
-                    }
-                }
-                else
-                {
-                    sb.Append(char.ConvertFromUtf32(cp));
-                }
+                int cp = mapping.TryGetValue(r.Value, out int replacement) ? replacement : r.Value;
+                if (cp < 0) continue;
+                if (cp <= char.MaxValue) sb.Append((char)cp);
+                else sb.Append(char.ConvertFromUtf32(cp));
             }
             return sb.ToString();
         }

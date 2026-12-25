@@ -1,5 +1,37 @@
 # Performance
 
+## XPath strings, maps, JSON and folds in 1.3.14
+
+These measurements compare the same XSLT 3.0 micro stylesheets on 1.3.13
+(`6686c64`) and the 1.3.14 runtime. Each transform parses 44,000 generated orders
+from an XML reader and writes to a null stream. The table shows median elapsed
+milliseconds and the reduction in managed bytes allocated on the transform thread.
+The allocation figures measure cumulative allocation per call, not peak memory.
+
+| Workload | macOS 1.3.13 | macOS 1.3.14 | Linux 1.3.13 | Linux 1.3.14 | Allocation reduction | Elapsed time winner |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| Strings | 118.66 | 105.54 | 232.83 | 219.19 | 27.1% | 1.3.14 |
+| JSON | 438.20 | 405.73 | 870.51 | 812.73 | 26.0% | 1.3.14 |
+| Maps | 144.24 | 139.89 | 328.35 | 316.42 | 8.4–8.5% | 1.3.14 |
+| Fold-left | 111.54 | 111.77 | 250.61 | 244.53 | 5.4% | No clear winner |
+
+Four fresh process pairs alternated baseline and candidate order with default tiering
+on macOS (.NET 10.0.14) and [one Linux runner](https://github.com/skuirrels/Xsl3/actions/runs/51857495182)
+(.NET 10.0.16). Each cell is the median of four process medians, each taken from
+seven calls after 16 warm-ups. Compilation was timed separately. Strings, maps and
+JSON improved in every large parse-inclusive pair. Fold-left times overlapped on
+macOS. The smaller 2,200-order cases also allocated less across all four workloads.
+Among the 22,000-order controls, sorting took 1.1% longer on macOS and 1.7% longer
+on Linux. Identity, regex and keys varied by less than 2.4% in either direction.
+
+Serialized output hashes matched before and after timing across versions and hosts
+for all 16 cases, including pre-parsed input and controls. The separate rewritten
+pairs retained the same output as 1.3.13. Existing differences from stock include
+serialization conventions and small floating-point differences in grouping totals.
+The [comparison harness](https://github.com/skuirrels/Xsl3/tree/2188059506a26cf6e06f3c52e9834f8f984653a0/eng/TransformProbe)
+uses the public `XslCompiledTransform` tree path. These results do not establish
+streaming performance or a general speedup across all stylesheets.
+
 ## Push memory gate, 2026-11-04
 
 The 200 MiB input / 20 MiB absolute RSS matrix passes **16/16** on hosted Linux x64 for the first time

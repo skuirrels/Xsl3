@@ -258,7 +258,7 @@ namespace Xsl3.Xdm
 
         private static decimal IntegerToDecimal(BigInteger i)
         {
-            if (i > new BigInteger(decimal.MaxValue) || i < new BigInteger(decimal.MinValue))
+            if (!Numeric.FitsDecimal(i))
             {
                 throw Err.FOCA0001(i.ToString(InvariantNumberFormat.Info));
             }

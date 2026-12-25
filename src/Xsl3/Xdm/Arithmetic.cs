@@ -49,6 +49,12 @@ namespace Xsl3.Xdm
             _ => throw new InvalidCastException(),
         };
 
+        // Xsl3 (P4): integer comparisons, casts and map keys share the exact
+        // symmetric range of decimal, without building its BigInteger limits per value.
+        private static readonly BigInteger s_decimalLimit = new(decimal.MaxValue);
+
+        internal static bool FitsDecimal(BigInteger value) => BigInteger.Abs(value) <= s_decimalLimit;
+
         public static decimal ToDecimal(AtomicValue v)
         {
             switch (v)

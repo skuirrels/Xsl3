@@ -1,7 +1,6 @@
 // Licensed under the MIT license. See LICENSE.TXT in the repository root.
 
 using System.Collections.Generic;
-using System.Numerics;
 
 namespace Xsl3.Xdm
 {
@@ -134,12 +133,10 @@ namespace Xsl3.Xdm
         // Integer against decimal without overflow: an integer beyond decimal's range is beyond any decimal.
         private static int CompareExact(AtomicValue a, AtomicValue b)
         {
-            if (a is IntegerValue ia && !FitsDecimal(ia.Integer)) return ia.Integer.Sign;
-            if (b is IntegerValue ib && !FitsDecimal(ib.Integer)) return -ib.Integer.Sign;
+            if (a is IntegerValue ia && !Numeric.FitsDecimal(ia.Integer)) return ia.Integer.Sign;
+            if (b is IntegerValue ib && !Numeric.FitsDecimal(ib.Integer)) return -ib.Integer.Sign;
             return Numeric.ToDecimal(a).CompareTo(Numeric.ToDecimal(b));
         }
-
-        private static bool FitsDecimal(BigInteger i) => i <= new BigInteger(decimal.MaxValue) && i >= new BigInteger(decimal.MinValue);
 
         /// <summary>
         /// Code point order. UTF-16 ordinal order is code point order except that U+E000..U+FFFF sort above

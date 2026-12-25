@@ -37,6 +37,39 @@ public class XPath31EvaluationTests
         string.Join(" ", Eval(expression, context).Select(i => i.Value));
 
     [Theory]
+    [InlineData("translate('abcb', 'abac', 'XYZ')", "XYY")]
+    [InlineData("translate('αβγ', 'γαβ', 'ä')", "ä")]
+    [InlineData("translate('a😀bc😀', '😀😀ac', '🎵xA')", "A🎵b🎵")]
+    [InlineData("translate('abc', 'ca', '😀')", "b😀")]
+    [InlineData("translate('abc', '', 'xyz')", "abc")]
+    [InlineData("translate('', 'abc', '')", "")]
+    [InlineData("fold-left(1 to 4, (), function($a, $v) { ($v, $a) })", "4 3 2 1")]
+    [InlineData("fold-right(1 to 4, (), function($v, $a) { ($v, $a) })", "1 2 3 4")]
+    [InlineData("array:fold-left([(1, 2), (), 3], (), function($a, $m) { ($a, count($m)) })", "2 0 1")]
+    [InlineData("array:fold-right([(1, 2), (), 3], (), function($m, $a) { ($a, count($m)) })", "1 0 2")]
+    [InlineData("fold-left(/doc/a, 0, function($a, $v) { $a + xs:integer($v/@n) })", "3")]
+    [InlineData("fold-right(/doc/a, (), function($v, $a) { ($a, $v) }) ! string(.)", "y x")]
+    public void TranslationAndFolds(string expression, string expected) =>
+        Assert.Equal(expected, Render(expression, s_doc));
+
+    [Theory]
+    [InlineData(256)]
+    [InlineData(257)]
+    public void TranslateKeepsFirstMappingAndDeletesCharactersBeyondReplacement(int length)
+    {
+        string text = new string('b', length - 2) + "ac";
+        Assert.Equal(new string('y', length - 2) + "x", Render($"translate('{text}', 'abac', 'xyz')"));
+    }
+
+    [Fact]
+    public void FoldStillConvertsEachArgumentAndRejectsInvalidValues()
+    {
+        Assert.Equal("3", Render("fold-left(/doc/a/@n, 0, function($a as xs:integer, $n as xs:integer) { $a + $n })", s_doc));
+        Assert.Equal("XPTY0004", Assert.Throws<XdmException>(() =>
+            Render("fold-right((1, '2'), 0, function($n as xs:integer, $a as xs:integer) { $n + $a })")).Code);
+    }
+
+    [Theory]
     [InlineData("sort(('xx', 'a', 'b', 'yy'), (), function($s) { string-length($s) - 2 })", "a b xx yy")]
     [InlineData("sort((4, 2, 3, 1), (), function($n) { 0 })", "4 2 3 1")]
     [InlineData("sort((-2147483647, -2147483648), (), function($n) { $n })", "-2147483648 -2147483647")]
