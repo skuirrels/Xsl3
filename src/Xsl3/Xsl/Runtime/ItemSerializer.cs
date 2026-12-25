@@ -157,12 +157,15 @@ namespace Xsl3.Runtime
                 case MapItem map:
                 {
                     sb.Append('{');
-                    var seen = new HashSet<string>(System.StringComparer.Ordinal);
+                    // String keys are already unique by their serialized names. Mixed
+                    // keys (for example, 1 and "1") still need the serialization check.
+                    var seen = extras.AllowDuplicateNames || map.HasOnlyStringKeys
+                        ? null : new HashSet<string>(System.StringComparer.Ordinal);
                     bool first = true;
                     foreach (var (key, value) in map.Entries)
                     {
                         string name = key.Value;
-                        if (!seen.Add(name) && !extras.AllowDuplicateNames)
+                        if (seen != null && !seen.Add(name))
                         {
                             throw new XdmException("SERE0022", $"The map has two keys that serialize as \"{name}\"");
                         }

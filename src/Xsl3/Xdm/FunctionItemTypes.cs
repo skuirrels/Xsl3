@@ -54,7 +54,6 @@ namespace Xsl3.Xdm
     {
         public MapKey(AtomicValue value)
         {
-            Value = value;
             (Kind, Normal) = Normalize(value);
         }
 
@@ -62,12 +61,9 @@ namespace Xsl3.Xdm
         // xs:untypedAtomic or xs:anyURI value with these characters.
         public MapKey(string s)
         {
-            Value = null!;
             Kind = 2;
             Normal = s;
         }
-
-        public AtomicValue Value { get; }
 
         private int Kind { get; }
 
@@ -107,7 +103,7 @@ namespace Xsl3.Xdm
             }
         }
 
-        private static decimal? TryDecimal(BigInteger i) => i >= (BigInteger)decimal.MinValue && i <= (BigInteger)decimal.MaxValue ? (decimal)i : null;
+        private static decimal? TryDecimal(BigInteger i) => Numeric.FitsDecimal(i) ? (decimal)i : null;
 
         private static object NumberNormal(double d)
         {
@@ -173,9 +169,48 @@ namespace Xsl3.Xdm
     /// </summary>
     internal sealed class MapItem : FunctionItem
     {
-        private readonly record struct Entry(AtomicValue Key, IList<XPathItem> Value, long Order);
+        // Persistent dictionary updates copy a path of tree nodes. Share the entry
+        // reference across those nodes instead of copying its three fields each time.
+        private sealed record Entry(AtomicValue Key, IList<XPathItem> Value, long Order);
 
         private static long s_order;
+
+        // Xsl3 (P4): a map constructor builds its final lookup table once. The generated
+        // code chains additions, but a caller retaining the builder must not mutate a
+        // published map. Copy only on a subsequent addition.
+        internal sealed class Builder(string duplicateKeyCode) : FunctionItem
+        {
+            private Dictionary<MapKey, Entry> _entries = new();
+            private bool _shared;
+            private bool _stringKeys = true;
+
+            public void Add(AtomicValue key, IList<XPathItem> value)
+            {
+                if (_shared)
+                {
+                    _entries = new Dictionary<MapKey, Entry>(_entries);
+                    _shared = false;
+                }
+                if (!_entries.TryAdd(new MapKey(key), new Entry(key, value, System.Threading.Interlocked.Increment(ref s_order))))
+                    throw new XdmException(duplicateKeyCode, $"The map constructor has the key '{key.Value}' twice");
+                _stringKeys &= key is StringValue;
+            }
+
+            public MapItem Build()
+            {
+                if (_entries.Count == 0) return Empty;
+                _shared = true;
+                return new MapItem(_entries) { HasOnlyStringKeys = _stringKeys };
+            }
+
+            public override int Arity => 0;
+            public override SequenceTypeTest ParameterType(int index) => SequenceTypeTest.AnySequence;
+            public override SequenceTypeTest ReturnType => SequenceTypeTest.AnySequence;
+            public override string Describe() => "a map under construction";
+        }
+
+        // Only set for constructors that checked every key. Other maps make no guarantee.
+        internal bool HasOnlyStringKeys { get; private init; }
 
         public static readonly MapItem Empty = new(ImmutableDictionary<MapKey, Entry>.Empty);
 
@@ -223,7 +258,7 @@ namespace Xsl3.Xdm
         // search. Built after a few reads, so maps made, read once and updated don't pay for it. Races only build it twice.
         private int _reads;
 
-        private bool Lookup(MapKey key, out Entry entry)
+        private bool Lookup(MapKey key, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Entry? entry)
         {
             Dictionary<MapKey, Entry>? lookup = _lookup;
             if (lookup == null && _entries!.Count >= 8 && ++_reads == 16)
@@ -240,7 +275,7 @@ namespace Xsl3.Xdm
         public MapItem Put(AtomicValue key, IList<XPathItem> value)
         {
             var k = new MapKey(key);
-            long order = Lookup(k, out Entry existing) ? existing.Order : System.Threading.Interlocked.Increment(ref s_order);
+            long order = Lookup(k, out Entry? existing) ? existing.Order : System.Threading.Interlocked.Increment(ref s_order);
             return new(Persistent.SetItem(k, new Entry(key, value, order)));
         }
 
@@ -252,7 +287,7 @@ namespace Xsl3.Xdm
             foreach (var e in entries)
             {
                 var k = new MapKey(e.Key);
-                long order = lookup.TryGetValue(k, out Entry existing) ? existing.Order : System.Threading.Interlocked.Increment(ref s_order);
+                long order = lookup.TryGetValue(k, out Entry? existing) ? existing.Order : System.Threading.Interlocked.Increment(ref s_order);
                 lookup[k] = new Entry(e.Key, e.Value, order);
             }
             return lookup.Count == 0 ? Empty : new MapItem(lookup);
