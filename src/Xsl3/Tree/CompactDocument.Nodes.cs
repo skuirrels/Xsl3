@@ -14,7 +14,9 @@ public sealed partial class CompactDocument
     // Temporary trees keep their flat arrays and the same indexing fast path.
     private sealed class NodePages
     {
-        private const int Shift = 18;
+        // Each int column fits in 64 KiB. Stop copying the initial flat columns
+        // before their individual arrays cross the large object heap threshold.
+        private const int Shift = 14;
         internal const int Length = 1 << Shift;
         private const int Mask = Length - 1;
         internal byte[][] Kind;

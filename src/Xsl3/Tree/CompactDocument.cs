@@ -140,7 +140,7 @@ namespace Xsl3.Tree
         internal static CompactDocument Load(XmlReader reader, XmlSpace space, bool typed, bool completeDtdIdentity = false)
         {
             ArgumentNullException.ThrowIfNull(reader);
-            var builder = new Builder(reader.NameTable, reader.BaseURI);
+            using var builder = new Builder(reader.NameTable, reader.BaseURI);
             builder.Read(reader, space, typed: typed, completeDtdIdentity: completeDtdIdentity);
             return builder.Finish();
         }

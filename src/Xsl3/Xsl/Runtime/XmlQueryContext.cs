@@ -334,7 +334,8 @@ namespace Xsl3.Runtime
             var idrefs = _runtime.IsXslt2 ? DocumentFragment.IdrefDeclarations(reader) : null;
             if ((compact || typed) && (namespaces != null || ids != null))
             {
-                var builder = new Xsl3.Tree.CompactDocument.Builder(reader.NameTable, reader.BaseURI);
+                // Xsl3: return the value-index scratch buffer even on a reader error.
+                using var builder = new Xsl3.Tree.CompactDocument.Builder(reader.NameTable, reader.BaseURI);
                 builder.Read(reader, XmlSpace.Preserve, typed: typed, rootNamespaces: namespaces, idDeclarations: ids,
                     idrefDeclarations: idrefs, completeDtdIdentity: _runtime.IsXslt2);
                 return builder.Finish().CreateNavigator();
