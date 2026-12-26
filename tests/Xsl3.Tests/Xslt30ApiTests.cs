@@ -101,6 +101,22 @@ public class Xslt30ApiTests
         Assert.Equal(2.5m, ((XdmAtomicValue)map).Value);
     }
 
+    [Theory]
+    [InlineData("[]", 0)]
+    [InlineData("[1]", 1)]
+    [InlineData("[1,2]", 2)]
+    [InlineData("[1,2,3]", 3)]
+    public void ArrayResultsRejectOutOfRangeIndexes(string expression, int size)
+    {
+        var executable = Compile($"<xsl:template name='xsl:initial-template'><xsl:sequence select='{expression}'/></xsl:template>");
+        var array = Assert.IsType<XdmArray>(executable.CreateTransformer().CallTemplate(null));
+        Assert.Equal(size, array.Size);
+        Assert.Throws<ArgumentOutOfRangeException>("index", () => array.Get(-1));
+        Assert.Throws<ArgumentOutOfRangeException>("index", () => array.Get(size));
+        for (int i = 0; i < size; i++)
+            Assert.Equal(i + 1L, Assert.IsType<XdmAtomicValue>(array.Get(i)).Value);
+    }
+
     [Fact]
     public void ResultsCanBeMaps()
     {
