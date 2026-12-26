@@ -171,7 +171,7 @@ namespace Xsl3.Xdm
     {
         // Persistent dictionary updates copy a path of tree nodes. Share the entry
         // reference across those nodes instead of copying its three fields each time.
-        private sealed record Entry(AtomicValue Key, IList<XPathItem> Value, long Order);
+        internal sealed record Entry(AtomicValue Key, IList<XPathItem> Value, long Order);
 
         private static long s_order;
 
@@ -243,6 +243,27 @@ namespace Xsl3.Xdm
             {
                 IEnumerable<Entry> values = _lookup != null ? _lookup.Values : _entries!.Values;
                 return Count <= 1 ? values : values.OrderBy(e => e.Order);
+            }
+        }
+
+        // JSON walks the complete map. Constructor maps usually enumerate in
+        // insertion order, but neither a dictionary nor a cache rebuilt from
+        // persistent updates guarantees it. Check before skipping the sort.
+        internal IEnumerable<Entry> SerializationEntries
+        {
+            get
+            {
+                if (_lookup is not { } lookup)
+                    return Ordered;
+
+                long previous = long.MinValue;
+                foreach (Entry entry in lookup.Values)
+                {
+                    if (entry.Order < previous)
+                        return Ordered;
+                    previous = entry.Order;
+                }
+                return lookup.Values;
             }
         }
 

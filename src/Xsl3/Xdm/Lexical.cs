@@ -236,9 +236,11 @@ namespace Xsl3.Xdm
 
         // ------------------------------------------------------------ canonical forms
 
+        internal const string DecimalFormat = "0.############################";
+
         /// <summary>xs:decimal canonical form: no exponent, no trailing zeros, no point for integral values.</summary>
         public static string DecimalToString(decimal d) =>
-            d.ToString("0.############################", InvariantNumberFormat.Info);
+            d.ToString(DecimalFormat, InvariantNumberFormat.Info);
 
         public static string DoubleToString(double d) => FloatingToString(d, d.ToString("R", InvariantNumberFormat.Info));
 
