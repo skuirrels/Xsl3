@@ -218,7 +218,7 @@ namespace System
             }
         }
 
-        public static unsafe string ToString(ReadOnlySpan<byte> bytes, Casing casing = Casing.Upper)
+        public static string ToString(ReadOnlySpan<byte> bytes, Casing casing = Casing.Upper)
         {
 #if NET9_0_OR_GREATER // Xsl3: upstream "#if NET"; string.Create with a ref struct state needs .NET 9
             SpanCasingPair args = new() { Bytes = bytes, Casing = casing };
