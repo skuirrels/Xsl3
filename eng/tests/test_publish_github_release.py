@@ -142,6 +142,17 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(["create", "upload", "edit"], [command[1] for command in self.commands])
         self.assertEqual(3, self.clock.sleep.call_count)
 
+    def test_bare_authenticated_http_status(self):
+        for code in (429, 502, 403):
+            with self.subTest(code=code):
+                self.mock_gh.reset_mock()
+                self.mock_gh.side_effect = subprocess.CalledProcessError(
+                    1, "gh api", stderr=f"gh: HTTP {code}\n")
+                error = RuntimeError if code == 403 else publisher.VisibilityPending
+                with self.assertRaisesRegex(error, f"HTTP {code}"):
+                    publisher.read_releases(self.repository, self.clock.seconds + 5)
+                self.mock_gh.assert_called_once()
+
     def test_authenticated_permission_failure_never_retries_or_creates(self):
         self.mock_gh.side_effect = subprocess.CalledProcessError(
             1, "gh api", stderr="gh: Resource not accessible by integration (HTTP 403)")

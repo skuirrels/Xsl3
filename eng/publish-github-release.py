@@ -133,6 +133,9 @@ def read_releases(repository, deadline):
     except subprocess.CalledProcessError as error:
         diagnostic = (error.stderr or "").strip()
         status = re.search(r"\(HTTP (\d{3})\)\s*$", diagnostic)
+        # A non-JSON error response can leave gh with only the HTTP status.
+        if not status:
+            status = re.fullmatch(r"gh: HTTP (\d{3})", diagnostic)
         if status:
             code = int(status[1])
             transient = code in (408, 429) or 500 <= code <= 599
