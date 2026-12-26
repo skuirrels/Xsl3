@@ -523,8 +523,8 @@ namespace Xsl3.Tree
                     return;
                 }
                 // Temporary trees retain flat arrays; full inputs stop resizing at one page.
-                long proposed = _pool == null ? Math.Min(d._kind.Length + d._kind.Length / 2L, NodePages.Length) : d._kind.Length * 2L;
-                int size = (int)Math.Min(proposed, Array.MaxLength);
+                int limit = _pool == null ? NodePages.Length : Array.MaxLength;
+                int size = (int)Math.Min(d._kind.Length * 2L, limit);
                 if (size <= d._kind.Length) throw new OutOfMemoryException();
                 Array.Resize(ref d._kind, size);
                 Array.Resize(ref d._parent, size);
