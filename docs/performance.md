@@ -16,7 +16,7 @@ isolate a speedup for any one function.
 | 2,200 XML | macOS | 5.84 | 4.98 | 9.79 | 8.22 | 16.1% | No clear winner |
 | 2,200 XML | Linux | 8.76 | 8.07 | 9.79 | 8.22 | 16.1% | 1.3.16 |
 
-The 44,000-order transform including XML parsing allocated 31.6 MiB less
+In the initial comparison, the 44,000-order XML transform allocated 31.6 MiB less
 per call on both hosts, exceeding the 15% allocation target. Elapsed time fell
 in every pair, by 6.9–10.1% on macOS and 8.8–11.2% on Linux. The median
 reduction met the 10% time target on Linux (10.3%) and fell short on macOS
@@ -45,6 +45,27 @@ slowdown. Maps measured 87.48 vs 82.94 ms and sorting 69.52 vs 67.37 ms.
 Grouping measured 54.38 vs 55.92 ms (+2.8%), with five of eight pairs
 faster and individual differences ranging from 8.7% faster to 12.0% slower.
 The Linux grouping median changed by +0.2%.
+
+### Confirmation after review
+
+Review identified a change to the exception type for invalid indexes in the
+public `XdmArray.Get` wrapper. After restoring its bounds checks, we repeated
+all ten cases with the [final runtime](https://github.com/skuirrels/Xsl3/tree/bb2387a1325fd72e3a2a02c92098268b07aa6d8d/src/Xsl3)
+on macOS and [Linux](https://github.com/skuirrels/Xsl3/actions/runs/51960325064).
+All hashes matched again. The 44,000-order XML transform still allocated
+18.1% less on both platforms. The size of the time reduction varied across
+runs, especially on macOS.
+
+| Host | 1.3.15 ms | 1.3.16 ms | Time reduction | Elapsed time winner |
+| --- | ---: | ---: | ---: | --- |
+| macOS | 108.64 | 104.76 | 3.6% | 1.3.16 |
+| Linux | 216.78 | 194.50 | 10.3% | 1.3.16 |
+
+Control medians on macOS stayed within 3% of 1.3.15. The largest increase
+on Linux was iteration, which took 5.2% longer after taking 7.0% less time
+in the first comparison. A [longer Linux check](https://github.com/skuirrels/Xsl3/actions/runs/51961165792)
+of iteration used eight alternating pairs with 32 warm-ups and 21 measured
+calls. It did not reproduce a slowdown (98.15 vs 96.31 ms, seven pairs faster).
 
 ## JSON serialization in 1.3.15
 
