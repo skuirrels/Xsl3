@@ -11,23 +11,20 @@ namespace Xsl3.Runtime
     /// <summary>Xsl3: run-time support for XPath 3.1 maps and arrays: constructors and the lookup operator.</summary>
     public sealed partial class XsltLibrary
     {
-        // A map or array under construction; the constructor calls are chained, so a builder is used once.
-        private sealed class Builder(string duplicateKeyCode = "XQDY0137") : FunctionItem
+        private sealed class ArrayBuilder : FunctionItem
         {
-            public readonly string DuplicateKeyCode = duplicateKeyCode;
-            public readonly Dictionary<MapKey, KeyValuePair<AtomicValue, IList<XPathItem>>> Entries = new();
             public readonly List<IList<XPathItem>> Members = new();
 
             public override int Arity => 0;
             public override SequenceTypeTest ParameterType(int index) => SequenceTypeTest.AnySequence;
             public override SequenceTypeTest ReturnType => SequenceTypeTest.AnySequence;
-            public override string Describe() => "a map or array under construction";
+            public override string Describe() => "an array under construction";
         }
 
-        public XPathItem X31MapNew() => new Builder();
+        public XPathItem X31MapNew() => new MapItem.Builder("XQDY0137");
 
         /// <summary>An XSLT MapExpr uses XTDE3365 rather than XPath's XQDY0137 (XSLT 3.0 §21.4).</summary>
-        public XPathItem X31MapNewXslt() => new Builder("XTDE3365");
+        public XPathItem X31MapNewXslt() => new MapItem.Builder("XTDE3365");
 
         /// <summary>xsl:map-entry (XSLT 3.0 §21.2): a map with one entry; the key is one atomic value (XTTE3375).</summary>
         public XPathItem X31MapSingleton(IList<XPathItem> key, IList<XPathItem> value)
@@ -65,27 +62,23 @@ namespace Xsl3.Runtime
         /// <summary>An entry of a map constructor: one atomic key, absent from the builder under its host's error contract.</summary>
         public XPathItem X31MapEntry(XPathItem builder, IList<XPathItem> key, IList<XPathItem> value)
         {
-            var b = (Builder)builder;
             AtomicValue k = Sequences.AtomizeOptional(key, "a map key") ?? throw Err.XPTY0004("A map key can't be an empty sequence");
-            if (!b.Entries.TryAdd(new MapKey(k), new(k, Copy(value))))
-            {
-                throw new XdmException(b.DuplicateKeyCode, $"The map constructor has the key '{k.Value}' twice");
-            }
-            return b;
+            ((MapItem.Builder)builder).Add(k, Copy(value));
+            return builder;
         }
 
-        public XPathItem X31MapDone(XPathItem builder) => MapItem.Of(((Builder)builder).Entries.Values);
+        public XPathItem X31MapDone(XPathItem builder) => ((MapItem.Builder)builder).Build();
 
-        public XPathItem X31ArrayNew() => new Builder();
+        public XPathItem X31ArrayNew() => new ArrayBuilder();
 
         public XPathItem X31ArrayMember(XPathItem builder, IList<XPathItem> member)
         {
-            var b = (Builder)builder;
+            var b = (ArrayBuilder)builder;
             b.Members.Add(Copy(member));
             return b;
         }
 
-        public XPathItem X31ArrayDone(XPathItem builder) => ArrayItem.Of(((Builder)builder).Members);
+        public XPathItem X31ArrayDone(XPathItem builder) => ArrayItem.Of(((ArrayBuilder)builder).Members);
 
         /// <summary><c>array { E }</c>: one member per item.</summary>
         public XPathItem X31ArrayOfItems(IList<XPathItem> items)

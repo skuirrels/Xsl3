@@ -85,6 +85,54 @@ public class Xslt30Tests
             </xsl:template>
             """, "<r/>"));
 
+    [Fact]
+    public void NumericAndDurationAggregatesPreserveTheirTypesAndOrder()
+    {
+        Assert.Equal("<o>3|1|true|true|7|P3M|P2D|4</o>", Run("""
+            <xsl:template match="/doc">
+              <xsl:variable name="numbers" select="n ! xs:integer(.)"/>
+              <xsl:variable name="mixed" select="sum(($numbers, xs:double('1')))"/>
+              <o><xsl:value-of select="sum($numbers), avg($numbers), sum($numbers) instance of xs:integer,
+                $mixed instance of xs:double, sum((), 7), sum((xs:yearMonthDuration('P1M'), xs:yearMonthDuration('P2M'))),
+                avg((xs:dayTimeDuration('P1D'), xs:dayTimeDuration('P3D'))), sum(u)" separator="|"/></o>
+            </xsl:template>
+            """, "<doc><n>9007199254740993</n><n>-9007199254740992</n><n>2</n><u>1.25</u><u>2.75</u></doc>"));
+    }
+
+    [Fact]
+    public void AggregateConversionErrorsPrecedeMixedTypeErrors()
+    {
+        Assert.Equal("<o>cast|type</o>", Run("""
+            <xsl:template match="/doc">
+              <o>
+                <xsl:try><xsl:value-of select="sum(('x', u))"/>
+                  <xsl:catch errors="err:FORG0001">cast</xsl:catch>
+                </xsl:try><xsl:text>|</xsl:text>
+                <xsl:try><xsl:value-of select="avg(('x', 1))"/>
+                  <xsl:catch errors="err:FORG0006">type</xsl:catch>
+                </xsl:try>
+              </o>
+            </xsl:template>
+            """, "<doc><u>bad</u></doc>"));
+    }
+
+    [Fact]
+    public void NumericAndSecondarySortKeysKeepTiesInDocumentOrder() =>
+        Assert.Equal("<o>cadbefg</o>", Run("""
+            <xsl:template match="/r">
+              <o><xsl:for-each select="p">
+                <xsl:sort select="xs:double(@n)" order="descending"/>
+                <xsl:sort select="@k"/>
+                <xsl:value-of select="@id"/>
+              </xsl:for-each></o>
+            </xsl:template>
+            """, """
+            <r>
+              <p id="a" n="1.25" k="a"/><p id="b" n="1.25" k="b"/><p id="c" n="INF" k="a"/>
+              <p id="d" n="1.25" k="a"/><p id="e" n="-0" k="a"/><p id="f" n="0" k="a"/><p id="g" n="NaN" k="a"/>
+            </r>
+            """));
+
     /// <summary>
     /// Sort keys of number(...) (P4: native doubles): NaN first (last descending), -0 equal to 0 (stable), and as
     /// the general encoding orders them with data-type="number".
@@ -320,6 +368,19 @@ public class Xslt30Tests
     public void SequenceWithContent() =>
         Assert.Equal("<out>1|2</out>", Run(
             "<xsl:template match='/'><out><xsl:sequence><xsl:value-of select='1'/><xsl:text>|</xsl:text><xsl:value-of select='2'/></xsl:sequence></out></xsl:template>"));
+
+    [Fact]
+    public void AnalyzeStringKeepsTheContextStringDistinctFromItsCaptures() =>
+        Assert.Equal("<out>[Ab:Ab:A:b]-[Cd:Cd:C:d]</out>", Run("""
+            <xsl:template match="/">
+              <out>
+                <xsl:analyze-string select="'Ab-Cd'" regex="([A-Z])([a-z])">
+                  <xsl:matching-substring>[<xsl:value-of select="., string(.), regex-group(1), regex-group(2)" separator=":"/>]</xsl:matching-substring>
+                  <xsl:non-matching-substring><xsl:value-of select="."/></xsl:non-matching-substring>
+                </xsl:analyze-string>
+              </out>
+            </xsl:template>
+            """));
 
     [Fact]
     public void AnalyzeStringRegexMayMatchTheEmptyStringIn30() =>
@@ -1043,6 +1104,21 @@ public class Xslt30Tests
               </o>
             </xsl:template>
             """, input).Replace(" </o>", "</o>"));
+    }
+
+    [Fact]
+    public void IndexedPathsKeepDocumentRootsWhenAttributeContextsAlternate()
+    {
+        Assert.Equal("<o>a b|z|a b|z|a b|z</o>", Run("""
+            <xsl:template match="/">
+              <xsl:variable name="first" select="."/>
+              <xsl:variable name="second" select="parse-xml('&lt;r q=&quot;1&quot;>&lt;p k=&quot;1&quot; n=&quot;z&quot;/>&lt;/r>')"/>
+              <o><xsl:value-of select="
+                for $i in 1 to 3 return
+                  ($first/r/@q, $second/r/@q) ! (let $v := string(.) return string-join(/r/p[@k = $v]/@n, ' '))"
+                separator="|"/></o>
+            </xsl:template>
+            """, "<r q='1'><p k='1' n='a'/><p k='2' n='ignore'/><p k='1' n='b'/></r>"));
     }
 
     /// <summary>

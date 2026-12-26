@@ -37,6 +37,59 @@ public class XPath31EvaluationTests
         string.Join(" ", Eval(expression, context).Select(i => i.Value));
 
     [Theory]
+    [InlineData("translate('abcb', 'abac', 'XYZ')", "XYY")]
+    [InlineData("translate('αβγ', 'γαβ', 'ä')", "ä")]
+    [InlineData("translate('a😀bc😀', '😀😀ac', '🎵xA')", "A🎵b🎵")]
+    [InlineData("translate('abc', 'ca', '😀')", "b😀")]
+    [InlineData("translate('abc', '', 'xyz')", "abc")]
+    [InlineData("translate('', 'abc', '')", "")]
+    [InlineData("fold-left(1 to 4, (), function($a, $v) { ($v, $a) })", "4 3 2 1")]
+    [InlineData("fold-right(1 to 4, (), function($v, $a) { ($v, $a) })", "1 2 3 4")]
+    [InlineData("array:fold-left([(1, 2), (), 3], (), function($a, $m) { ($a, count($m)) })", "2 0 1")]
+    [InlineData("array:fold-right([(1, 2), (), 3], (), function($m, $a) { ($a, count($m)) })", "1 0 2")]
+    [InlineData("fold-left(/doc/a, 0, function($a, $v) { $a + xs:integer($v/@n) })", "3")]
+    [InlineData("fold-right(/doc/a, (), function($v, $a) { ($a, $v) }) ! string(.)", "y x")]
+    public void TranslationAndFolds(string expression, string expected) =>
+        Assert.Equal(expected, Render(expression, s_doc));
+
+    [Theory]
+    [InlineData(256)]
+    [InlineData(257)]
+    public void TranslateKeepsFirstMappingAndDeletesCharactersBeyondReplacement(int length)
+    {
+        string text = new string('b', length - 2) + "ac";
+        Assert.Equal(new string('y', length - 2) + "x", Render($"translate('{text}', 'abac', 'xyz')"));
+    }
+
+    [Fact]
+    public void FoldStillConvertsEachArgumentAndRejectsInvalidValues()
+    {
+        Assert.Equal("3", Render("fold-left(/doc/a/@n, 0, function($a as xs:integer, $n as xs:integer) { $a + $n })", s_doc));
+        Assert.Equal("XPTY0004", Assert.Throws<XdmException>(() =>
+            Render("fold-right((1, '2'), 0, function($n as xs:integer, $a as xs:integer) { $n + $a })")).Code);
+    }
+
+    [Theory]
+    [InlineData("sort(('xx', 'a', 'b', 'yy'), (), function($s) { string-length($s) - 2 })", "a b xx yy")]
+    [InlineData("sort((4, 2, 3, 1), (), function($n) { 0 })", "4 2 3 1")]
+    [InlineData("sort((-2147483647, -2147483648), (), function($n) { $n })", "-2147483648 -2147483647")]
+    [InlineData("sort((2147483647, -2147483648), (), function($n) { $n })", "-2147483648 2147483647")]
+    [InlineData("sort((9007199254740993, 9007199254740992, 1), (), function($n) { $n })", "1 9007199254740992 9007199254740993")]
+    [InlineData("sort((2, 1, 1.5, xs:double('NaN')), (), function($n) { $n })", "NaN 1 1.5 2")]
+    [InlineData("sort((3, 2, 1, 0), (), function($n) { if ($n = 0) then () else if ($n = 1) then 1 else (1, $n) })", "0 1 2 3")]
+    [InlineData("sort((2, 1, 3), (), function($n) { if ($n = 1) then [1] else $n })", "1 2 3")]
+    [InlineData("sort(('b', 'a', 'A'), 'http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive', function($s) { $s })", "a A b")]
+    [InlineData("array:sort([(3, 4), 2, 1], (), function($m) { count($m) })?*", "2 1 3 4")]
+    public void StableSortByFunction(string expression, string expected) =>
+        Assert.Equal(expected, Render(expression));
+
+    [Theory]
+    [InlineData("sort((1, 2, 'x'), (), function($n) { $n })", "XPTY0004")]
+    [InlineData("sort((2, 1), 'urn:unknown-collation', function($n) { $n })", "FOCH0002")]
+    public void SortByFunctionErrors(string expression, string code) =>
+        Assert.Equal(code, Assert.Throws<XdmException>(() => Render(expression)).Code);
+
+    [Theory]
     [InlineData("1 + 2", "3")]
     [InlineData("string-to-codepoints(xs:string(xs:untypedAtomic('a' || codepoints-to-string(10) || 'b')))", "97 10 98")] // xs:string preserves whitespace
     [InlineData("(1, 2, 3)", "1 2 3")]
@@ -114,6 +167,37 @@ public class XPath31EvaluationTests
     {
         Assert.Equal(expected, Render(expression));
     }
+
+    [Fact]
+    public void LargeReplacementBoundsKeepSparseMatchesValid()
+    {
+        // The worst-case expansion exceeds Int32 without constructing a multi-gigabyte result.
+        string text = new('a', 1 << 16);
+        Assert.False(Xsl3.XPath31.Functions.FunctionLibrary.CanUseNativeReplacement(text.Length, text, 0));
+        Assert.Equal(text, Render("replace(., '^a+$', .)", AtomicValue.OfString(text)));
+    }
+
+    [Theory]
+    [InlineData("replace('ab a', '(a)(b)?', '$2$1:$0')", "ba:ab a:a")]
+    [InlineData("replace('a', '(a)', '$10/$9')", "a0/")]
+    [InlineData("replace('abcdefghij', '(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)', '$10')", "j")]
+    [InlineData("replace('a', '(a)', '\\$1\\\\$1')", "$1\\a")]
+    [InlineData("replace('a', 'a', '$0\\', 'q')", "$0\\")]
+    [InlineData("replace('aA', '(a)', '$1!', 'i')", "a!A!")]
+    [InlineData("string-join(tokenize(',a,,b,', '(,)'), '|')", "|a||b|")]
+    [InlineData("tokenize('word', '\\s+')", "word")]
+    [InlineData("string-join(tokenize('a😀b😀c', '[😀]'), '|')", "a|b|c")]
+    [InlineData("count(tokenize('', '\\s+'))", "0")]
+    public void RegexReplacementAndTokenBoundaries(string expression, string expected) =>
+        Assert.Equal(expected, Render(expression));
+
+    [Theory]
+    [InlineData("replace('x', 'z', '$&')", "FORX0004")]
+    [InlineData("replace('x', 'z', '\\x')", "FORX0004")]
+    [InlineData("replace('x', 'z*', '$')", "FORX0003")]
+    [InlineData("tokenize('', 'a*')", "FORX0003")]
+    public void RegexErrorsPrecedeEmptyOrUnmatchedResults(string expression, string code) =>
+        Assert.Equal(code, Assert.Throws<XdmException>(() => Render(expression)).Code);
 
     [Theory]
     [InlineData("/doc/a", "x y")]

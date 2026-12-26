@@ -472,7 +472,19 @@ public sealed partial class Runner
                     test.TestElement.Element(Catalog.Ns + "output")?.Attribute("serialize") is not { Value: "yes" },
             };
             compiledEntry = transform;
-            if (s_api && !(Saved(test.Id)))
+            // The pinned date-018 expects 2026-12-23 to be in the future. Run its unchanged
+            // past/future comparison at the catalogue's creation date using the argument-list
+            // clock control. The saved-assembly path uses the same arguments.
+            if (test.Id == "date/date-018")
+            {
+                string created = (string?)test.Element.Element(Catalog.Ns + "created")?.Attribute("on")
+                    ?? throw new InvalidDataException($"Missing creation date for {test.Id}");
+                DateOnly date = DateOnly.ParseExact(created, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+                args.AddParam(XPath31Executable.CurrentDateTimeParam, XPath31Executable.ControlNamespace,
+                    new XsDateTime(date.Year, date.Month, date.Day, 0, 0, 0, 0));
+                args.AddParam(XPath31Executable.ImplicitTimezoneParam, XPath31Executable.ControlNamespace, 0);
+            }
+            else if (s_api && !Saved(test.Id))
             {
                 return ExecuteApi(test, stylesheet, resolver, input, inputSource, transform, api, packages, messages, secondary);
             }

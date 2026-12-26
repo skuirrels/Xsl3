@@ -470,7 +470,7 @@ namespace Xsl3.XPath31
                     QilIterator items = _f.Let(Items(Build(args[0])));
                     QilIterator f = _f.Let(Items(Build(args[2])));
                     QilIterator x = _f.For(items);
-                    QilNode keys = _f.Loop(x, Call(nameof(XsltLibrary.X31Wrap), T.Item, DynamicCall(f, new[] { (QilNode)x })));
+                    QilNode keys = _f.Loop(x, Call(nameof(XsltLibrary.X31WrapSortKey), T.Item, DynamicCall(f, new[] { (QilNode)x })));
                     return _f.Loop(items, _f.Loop(f, Call(nameof(XsltLibrary.X31SortByKeys), T.ItemS, items, keys, Items(Build(args[1])), StaticId())));
                 }
                 case "fn:apply#2":
@@ -554,7 +554,7 @@ namespace Xsl3.XPath31
                     QilIterator members = _f.Let(Call(nameof(XsltLibrary.X31ArrayMembersWrapped), T.ItemS, Items(Build(args[0]))));
                     QilIterator f = _f.Let(Items(Build(args[2])));
                     QilIterator x = _f.For(members);
-                    QilNode keys = _f.Loop(x, Call(nameof(XsltLibrary.X31Wrap), T.Item, DynamicCall(f, new[] { Unwrap(x) })));
+                    QilNode keys = _f.Loop(x, Call(nameof(XsltLibrary.X31WrapSortKey), T.Item, DynamicCall(f, new[] { Unwrap(x) })));
                     return _f.Loop(members, _f.Loop(f, Call(nameof(XsltLibrary.X31ArrayOfWrapped), T.Item,
                         Call(nameof(XsltLibrary.X31SortByKeys), T.ItemS, members, keys, Items(Build(args[1])), StaticId()))));
                 }

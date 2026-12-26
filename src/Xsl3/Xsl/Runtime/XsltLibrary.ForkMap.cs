@@ -17,7 +17,7 @@ public sealed partial class XsltLibrary
             var library = runtime.XsltFunctions;
             values[index] = library.PrepareForkResult(library.CallFunction(function));
         }, serialGrounded: true);
-        var builder = new Builder(xslt ? "XTDE3365" : "XQDY0137");
+        var builder = new MapItem.Builder(xslt ? "XTDE3365" : "XQDY0137");
         foreach (PreparedForkBindings value in values)
         {
             XmlQueryRuntime.CheckCancellation();

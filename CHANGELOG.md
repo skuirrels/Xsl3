@@ -2,6 +2,33 @@
 
 ## Unreleased
 
+## [1.3.15](https://github.com/skuirrels/Xsl3/releases/tag/v1.3.15) — 2026-12-26
+
+- Reduce JSON serialization allocations by checking map order before sorting, formatting
+  integers and decimals into a temporary buffer and copying unescaped text in runs.
+- Write completed JSON to standard stream and string writers without making a second
+  full-size string when Unicode normalization is off.
+
+## [1.3.14](https://github.com/skuirrels/Xsl3/releases/tag/v1.3.14) — 2026-12-25
+
+- Reduce temporary allocations in `translate()` and avoid building a second lookup table
+  for map constructors. JSON output skips redundant name checks for maps known to have
+  distinct string keys.
+- Share immutable entries across map updates, avoid duplicate copies of fold arguments,
+  and reuse the decimal range bound in integer casts, comparisons and map lookups.
+
+## [1.3.13](https://github.com/skuirrels/Xsl3/releases/tag/v1.3.13) — 2026-12-24
+
+- Avoid wrapping single atomic sort keys in arrays. Use stable counting sort when a key
+  function in `fn:sort` or `array:sort` returns closely spaced integers.
+- Format numeric `xsl:sort` keys directly into the result string, saving a temporary string.
+
+## [1.3.12](https://github.com/skuirrels/Xsl3/releases/tag/v1.3.12) — 2026-12-18
+
+- Reduce allocations in XPath `tokenize()` and `replace()` and defer construction of the full
+  matched string in `xsl:analyze-string` until the stylesheet reads it. Repeated regex lookups
+  skip the cache size check on hits.
+
 ## [1.3.6](https://github.com/skuirrels/Xsl3/releases/tag/v1.3.6) — 2026-11-30
 
 - Preserve parsed DTD unparsed-entity declarations when XSLT 2.0+ copies a document node into a

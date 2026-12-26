@@ -60,26 +60,35 @@ namespace Xsl3.XPath31.Functions
         /// <summary>fn:translate, by code point. Characters of $mapString beyond $transString's length are removed.</summary>
         public static string Translate(string s, string map, string trans)
         {
-            var mapping = new Dictionary<int, int>();
-            int[] from = Of(map).ToArray(), to = Of(trans).ToArray();
-            for (int i = 0; i < from.Length; i++)
+            // Xsl3 (P4): for short BMP inputs, IndexOf finds the first mapping directly.
+            // Bound both the stack space and the amount of scanning per character.
+            if (s.Length <= 256 && map.Length <= 16 && !HasSurrogates(s) && !HasSurrogates(map) && !HasSurrogates(trans))
             {
-                mapping.TryAdd(from[i], i < to.Length ? to[i] : -1);
+                System.Span<char> buffer = stackalloc char[s.Length];
+                int written = 0;
+                foreach (char c in s)
+                {
+                    int i = map.IndexOf(c);
+                    if (i < 0) buffer[written++] = c;
+                    else if (i < trans.Length) buffer[written++] = trans[i];
+                }
+                return new string(buffer[..written]);
+            }
+
+            var mapping = new Dictionary<int, int>();
+            var replacements = trans.EnumerateRunes();
+            foreach (Rune source in map.EnumerateRunes())
+            {
+                // Even a duplicate source character consumes a replacement position.
+                mapping.TryAdd(source.Value, replacements.MoveNext() ? replacements.Current.Value : -1);
             }
             var sb = new StringBuilder(s.Length);
-            foreach (int cp in Of(s))
+            foreach (Rune r in s.EnumerateRunes())
             {
-                if (mapping.TryGetValue(cp, out int replacement))
-                {
-                    if (replacement >= 0)
-                    {
-                        sb.Append(char.ConvertFromUtf32(replacement));
-                    }
-                }
-                else
-                {
-                    sb.Append(char.ConvertFromUtf32(cp));
-                }
+                int cp = mapping.TryGetValue(r.Value, out int replacement) ? replacement : r.Value;
+                if (cp < 0) continue;
+                if (cp <= char.MaxValue) sb.Append((char)cp);
+                else sb.Append(char.ConvertFromUtf32(cp));
             }
             return sb.ToString();
         }
@@ -386,16 +395,33 @@ namespace Xsl3.XPath31.Functions
     {
         // xs:untypedAtomic values are cast to xs:double; the remaining values must all be numeric, or all be
         // durations of one subtype (FORG0006 otherwise).
-        private static List<AtomicValue> Prepare(IList<XPathItem> seq, string function)
+        private static IList<XPathItem> Prepare(IList<XPathItem> seq, string function)
         {
-            var values = seq.Select(i => (AtomicValue)i).Select(v => v.Type.Primitive == Primitive.UntypedAtomic ? Casting.Cast(v, AtomicTypes.Double) : v).ToList();
-            if (values.Count == 0)
+            int count = seq.Count;
+            int i = 0;
+            while (i < count && seq[i] is AtomicValue { Type.IsNumeric: true })
             {
-                return values;
+                i++;
             }
-            bool numeric = values.All(v => v.Type.IsNumeric);
-            bool ym = values.All(v => v.Type.Primitive == Primitive.YearMonthDuration);
-            bool dt = values.All(v => v.Type.Primitive == Primitive.DayTimeDuration);
+            if (i == count)
+            {
+                return seq;
+            }
+
+            var values = new XPathItem[count];
+            bool numeric = true, ym = true, dt = true;
+            for (i = 0; i < count; i++)
+            {
+                var value = (AtomicValue)seq[i];
+                if (value.Type.Primitive == Primitive.UntypedAtomic)
+                {
+                    value = Casting.Cast(value, AtomicTypes.Double);
+                }
+                values[i] = value;
+                numeric &= value.Type.IsNumeric;
+                ym &= value.Type.Primitive == Primitive.YearMonthDuration;
+                dt &= value.Type.Primitive == Primitive.DayTimeDuration;
+            }
             if (!numeric && !ym && !dt)
             {
                 throw new XdmException("FORG0006", $"{function} needs numeric values or durations of one kind");
@@ -405,15 +431,15 @@ namespace Xsl3.XPath31.Functions
 
         public static AtomicValue Sum(IList<XPathItem> seq, AtomicValue? zero, FunctionContext c)
         {
-            List<AtomicValue> values = Prepare(seq, "fn:sum");
+            IList<XPathItem> values = Prepare(seq, "fn:sum");
             if (values.Count == 0)
             {
                 return zero!;
             }
-            AtomicValue total = values[0];
+            AtomicValue total = (AtomicValue)values[0];
             for (int i = 1; i < values.Count; i++)
             {
-                total = Arithmetic.Apply(ArithmeticOp.Add, total, values[i], c.Timezone);
+                total = Arithmetic.Apply(ArithmeticOp.Add, total, (AtomicValue)values[i], c.Timezone);
             }
             return total;
         }
