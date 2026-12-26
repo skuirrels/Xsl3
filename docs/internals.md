@@ -2,7 +2,8 @@
 
 This file records how Xsl3 was extracted from `dotnet/runtime` (SPEC §6.1) and everything that had to be
 vendored, bridged or rewritten to make the engine build outside `System.Private.Xml`. Keep it current: the
-weekly upstream-sync job (SPEC §6.4) diffs the upstream paths below against the fork point.
+weekly upstream-sync job (SPEC §6.4) reads the **Commit** row below and reports later changes on
+the paths listed by [upstream-paths.sh](../eng/upstream-paths.sh).
 
 ## Fork point
 
@@ -10,8 +11,21 @@ weekly upstream-sync job (SPEC §6.4) diffs the upstream paths below against the
 |---|---|
 | Repository | `https://github.com/dotnet/runtime` |
 | Branch | `main` |
-| Commit | `ec0059c08c077e839c6eb8827c846530a891d7e2` |
-| Commit date | 2026-10-18 |
+| Commit | `923a5eb6078868b2f311649d36b88fc83b73862d` |
+| Commit date | 2026-12-25 |
+
+Xsl3 was originally extracted from [`ec0059c08c0`](https://github.com/dotnet/runtime/commit/ec0059c08c077e839c6eb8827c846530a891d7e2)
+on 2026-10-18. Advance the Commit row only after reviewing every change to the tracked paths
+through that revision. Keep the original extraction point for provenance.
+
+### Upstream review through 2026-12-25
+
+| dotnet/runtime commit | Decision |
+| --- | --- |
+| [`132d0718397`](https://github.com/dotnet/runtime/commit/132d07183975d2846b0252c4dc9fabcb85bcba61) | Ported the use of `Array.MaxLength` in `ValueStringBuilder.Grow`. Both target frameworks provide the limit. |
+| [`9db18faac96`](https://github.com/dotnet/runtime/commit/9db18faac964a1b22fcf961aceb7716d89731ea7) | Kept `GetPinnableReference` unchanged. Upstream added an `unsafe` block for its `unsafe-v2` build setting. Xsl3 does not enable that feature and uses the same `MemoryMarshal.GetReference` call. |
+| [`7fc13ada122`](https://github.com/dotnet/runtime/commit/7fc13ada1229a1e23db0130cebe9c4a7f02fa77c) | [PR #53](https://github.com/skuirrels/Xsl3/pull/53) already ported `SequenceCompareTo` for byte-backed sort keys in 1.3.7. Xsl3 retains its mixed-key checks and stable tie ordering. |
+| [`dd0587f9a99`](https://github.com/dotnet/runtime/commit/dd0587f9a99a518cfb70b866bf764f01d6488668) | Removed the redundant `unsafe` modifier from `HexConverter.ToString`. Kept the .NET 8 fallback for `string.Create` with ref struct state. |
 
 ## Layout
 
