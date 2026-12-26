@@ -37,62 +37,20 @@ var escape=Make("json-to-xml($s, map{'escape':true()})",true);
 var validate=Make("json-to-xml($s, map{'validate':true()})",true,schema:true);
 var indent=Make("xml-to-json(., map{'indent':true()})");
 var identity=Make(".",true);
-if(args.Length>0){
 int n=200;
-if(args[0]=="generate"){
  var json=JsonSerializer.Serialize(Enumerable.Range(1,n).Select(i=>new {id=i,name="tést & <"+i+"> \"雪\"\n",amount=i+0.125m,paid=i%2==0,items=new object?[]{i%7,null,"ok"}}),new JsonSerializerOptions{Encoder=System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping});
- var xml=Str(Collect(toXML,"<root/>",json));
- File.WriteAllText(args[1],xml);
- return;
-}
-string source=File.ReadAllText(args[1]);
-var hash=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(source)));
-double precedingMs=0;
-if(args[0]=="mixed" || args[0]=="barrier"){
- var json=JsonSerializer.Serialize(Enumerable.Range(1,n).Select(i=>new {id=i,name="tést & <"+i+"> \"雪\"\n",amount=i+0.125m,paid=i%2==0,items=new object?[]{i%7,null,"ok"}}),new JsonSerializerOptions{Encoder=System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping});
- var prior=Stopwatch.GetTimestamp();
- for(int i=0;i<451;i++)Apply(toXML,"<root/>",json,Stream.Null);
- precedingMs=Stopwatch.GetElapsedTime(prior).TotalMilliseconds;
- if(args[0]=="barrier" && precedingMs<3000)Thread.Sleep(TimeSpan.FromMilliseconds(3000-precedingMs));
-}
-byte[] check=Collect(toJSON,source,null);
+byte[] check=Collect(toXML,"<root/>",json);
+string output=Str(Collect(toJSON,Str(check),null));
+if(!JsonNode.DeepEquals(JsonNode.Parse(json),JsonNode.Parse(output)))throw new Exception("round trip");
+string hash=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(json)));
 List<double> ms=new(2500);
 List<long> mem=new(2500);
 for(int i=0;i<2500;i++){
  long before=GC.GetAllocatedBytesForCurrentThread(),start=Stopwatch.GetTimestamp();
- Apply(toJSON,source,null,Stream.Null);
+ Apply(toXML,"<root/>",json,Stream.Null);
  double time=Stopwatch.GetElapsedTime(start).TotalMilliseconds;
  long bytes=GC.GetAllocatedBytesForCurrentThread()-before;
  ms.Add(time);mem.Add(bytes);
 }
-if(!check.AsSpan().SequenceEqual(Collect(toJSON,source,null)))throw new Exception("unstable");
-Console.WriteLine(JsonSerializer.Serialize(new{runtime=Environment.Version.ToString(),hash,output=Convert.ToHexString(SHA256.HashData(check)),precedingMs,ms,mem}));
-
-return;
-}
-foreach(int n in new[]{200,10000}){
- var json=JsonSerializer.Serialize(Enumerable.Range(1,n).Select(i=>new {id=i,name="tést & <"+i+"> \"雪\"\n",amount=i+0.125m,paid=i%2==0,items=new object?[]{i%7,null,"ok"}}),new JsonSerializerOptions{Encoder=System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping});
- var xml=Str(Collect(toXML,"<root/>",json));
- if(XDocument.Parse(xml).Root!.Elements().Count()!=n)throw new Exception("count");
- foreach(var (label,t) in new[]{("json2xml",toXML),("xml2json",toJSON),("forward",forward),("escape",escape),("validate",validate),("indent",indent),("identity",identity)}){
-  if(n==200 && (t==escape||t==validate||t==indent||t==identity))continue;
-  bool fromJSON=t==toXML||t==escape||t==validate;
-  string source=fromJSON?"<root/>":xml;
-  string? param=fromJSON?json:null;
-  byte[] check=Collect(t,source,param);
-  var output=fromJSON||t==identity?Str(Collect(toJSON,Str(check),null)):Str(check);
-  if(!JsonNode.DeepEquals(JsonNode.Parse(json),JsonNode.Parse(output)))throw new Exception("roundtrip "+label);
-  int samples=n==200?101:15;
-  for(int i=0;i<(n==200?350:15);i++)Apply(t,source,param,Stream.Null);
-  List<double> ms=new(); List<long> mem=new();
-  for(int i=0;i<samples;i++){
-   long before=GC.GetAllocatedBytesForCurrentThread(),start=Stopwatch.GetTimestamp();
-   Apply(t,source,param,Stream.Null);
-   double time=Stopwatch.GetElapsedTime(start).TotalMilliseconds;
-   long bytes=GC.GetAllocatedBytesForCurrentThread()-before;
-   ms.Add(time);mem.Add(bytes);
-  }
-  if(!check.AsSpan().SequenceEqual(Collect(t,source,param)))throw new Exception("unstable");
-  Console.WriteLine(JsonSerializer.Serialize(new{ver,runtime=Environment.Version.ToString(),n,label,sourceHash=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(param??source))),input=Encoding.UTF8.GetByteCount(param??source),size=check.Length,hash=Convert.ToHexString(SHA256.HashData(check)),ms=ms.Order().ElementAt(samples/2),bytes=mem.Order().ElementAt(samples/2)}));
- }
-}
+if(!check.AsSpan().SequenceEqual(Collect(toXML,"<root/>",json)))throw new Exception("unstable");
+Console.WriteLine(JsonSerializer.Serialize(new{runtime=Environment.Version.ToString(),hash,output=Convert.ToHexString(SHA256.HashData(check)),ms,mem}));

@@ -25,18 +25,16 @@ for k,v in data.items():
         x,y=[[r[name]/scale for r in g] for g in (a,b)]
         print(name,round(median(x),4),round(median(y),4),round((median(y)/median(x)-1)*100,2),[round(t,3) for t in x],[round(t,3) for t in y])
 
-xml=root/'small.xml'
-subprocess.run(['dotnet',str(root/'base/Probe.dll'),'generate',str(xml)],env=env,check=True)
-for mode in ('isolated','mixed','barrier'):
+for mode in ('json',):
     data={'base':[],'batch':[]}
     for i in range(4):
         for version in ['base','batch'][::1 if i%2==0 else -1]:
-            result=subprocess.check_output(['dotnet',str(root/version/'Probe.dll'),mode,str(xml)],text=True,env=env)
+            result=subprocess.check_output(['dotnet',str(root/version/'Probe.dll')],text=True,env=env)
             data[version].append(json.loads(result))
             (root/f'{mode}-{version}-{i}.json').write_text(result)
     rows=data['base']+data['batch']
     assert len({(r['runtime'],r['hash'],r['output']) for r in rows})==1
     print(mode,rows[0]['runtime'],rows[0]['hash'],rows[0]['output'],flush=True)
-    for label,f in [('first350',lambda r:median(r['ms'][:350])),('initial',lambda r:median(r['ms'][350:451])),('steady',lambda r:median(r['ms'][2000:])),('all2500',lambda r:sum(r['ms'])),('all451',lambda r:sum(r['ms'][:451])+r['precedingMs'])]:
+    for label,f in [('first350',lambda r:median(r['ms'][:350])),('initial',lambda r:median(r['ms'][350:451])),('steady',lambda r:median(r['ms'][2000:])),('all2500',lambda r:sum(r['ms'])),('all451',lambda r:sum(r['ms'][:451]))]:
         a,b=[[f(r) for r in g] for g in data.values()]
         print(label,round(median(a),4),round(median(b),4),round((median(b)/median(a)-1)*100,2),[round(100*(y/x-1),1) for x,y in zip(a,b)],flush=True)
