@@ -1,5 +1,52 @@
 # Performance
 
+## JSON serialization in 1.3.15
+
+The [JSON workload](../bench/corpus/xslt30/micro/json.xsl) builds nested maps and arrays
+from orders and writes them through the public `XslCompiledTransform` tree API.
+Each comparison used 1.3.14 (`4bdacabb`) and the 1.3.15 runtime on the same host.
+Times include XML parsing unless the input was pre-parsed. Allocations measure
+managed bytes on the transform thread per call. Peak memory was not measured.
+
+| Orders and input | Host | 1.3.14 ms | 1.3.15 ms | 1.3.14 MiB | 1.3.15 MiB | Allocation reduction | Elapsed time winner |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| 44,000 XML | macOS | 502.07 | 448.01 | 301.36 | 240.54 | 20.2% | 1.3.15 |
+| 44,000 XML | Linux | 778.04 | 751.97 | 301.36 | 240.54 | 20.2% | No clear winner |
+| 44,000 pre-parsed | macOS | 471.85 | 378.59 | 244.42 | 183.60 | 24.9% | 1.3.15 |
+| 44,000 pre-parsed | Linux | 779.37 | 673.68 | 244.42 | 183.60 | 24.9% | 1.3.15 |
+| 2,200 XML | macOS | 13.19 | 10.85 | 16.07 | 13.05 | 18.8% | 1.3.15 |
+| 2,200 XML | Linux | 17.95 | 14.34 | 16.07 | 13.05 | 18.8% | 1.3.15 |
+
+With parsing included, the large case took 10.3–11.1% less time in all four
+macOS pairs. The Linux median fell 3.4%, with individual changes ranging
+from 10.5% faster to 4.6% slower. The 15% allocation target passed on both
+hosts. The 10% elapsed time target passed only on macOS for this case.
+
+The [comparison harness](https://github.com/skuirrels/Xsl3/tree/a062bc029e8c847b5c87687668fccb99c73048b2/eng/TransformProbe)
+alternated process order across four pairs on macOS (.NET 10.0.14) and
+[one Linux runner](https://github.com/skuirrels/Xsl3/actions/runs/51922829936)
+(.NET 10.0.16) using default tiering. Each result is the median of four process medians.
+For 44,000 orders each process warmed up 16 times and timed seven calls
+with parsing or five with pre-parsed input. The small case used 180 warm-ups
+and 31 timed calls. Compilation was measured separately. Timed output went
+to a null stream. Serialized SHA-256 hashes before and after timing matched
+across releases and hosts.
+
+At 22,000 orders the map, identity and string controls varied by less than
+2% in either direction. Sorting took 2.7% less time on Linux and 3.3% more
+on macOS. A longer macOS sorting check (eight alternating pairs, 32 warm-ups
+and 21 calls) did not reproduce the slowdown, at 67.70 vs 67.60 ms.
+
+The five compilation samples immediately after the first large XML transform
+had higher medians in 1.3.15 (0.47 to 0.86 ms on macOS, 0.70 to 0.81 ms on
+Linux). A separate macOS compile-only check with four alternating pairs,
+30 warm-ups and 101 calls per process measured 0.373 vs 0.372 ms and
+160,288 allocated bytes per compile in both versions.
+
+The serializer still buffers the result until serialization succeeds. The
+improvement is specific to JSON output. Streaming remains experimental, with
+its original memory and throughput gates unchanged.
+
 ## XPath strings, maps, JSON and folds in 1.3.14
 
 These measurements compare the same XSLT 3.0 micro stylesheets on 1.3.13
