@@ -196,6 +196,28 @@ namespace Xsl3.Tree
 
         public override object UnderlyingObject => Clone();
 
+        // Read a scalar without moving the cursor. Mixed content must still be traversed
+        // so callers can distinguish nested elements from comments and text.
+        internal string? SimpleElementText()
+        {
+            if (!OnContent || _doc.Kind(_node) != (int)XPathNodeType.Element) return null;
+            int first = _node + 1;
+            int end = _doc.EndAt(_node);
+            if (first == end) return string.Empty;
+            return end == first + 1 && _doc.IsText(first) ? _doc.LeafValue(first) : null;
+        }
+
+        // A single attribute of the requested name, or null if a full attribute scan is needed.
+        internal string? SoleAttribute(string localName, string namespaceUri)
+        {
+            if (!HasAttributes) return null;
+            int a = _doc.DataAt(_node);
+            if (a + 1 < _doc._attrCount && _doc._attrOwner[a + 1] == _node) return null;
+            int name = _doc._attrName[a];
+            return _doc._local[name] == localName && _doc._uri[name] == namespaceUri
+                ? _doc._values[_doc._attrValue[a]] : null;
+        }
+
         // Attributes
 
         public override bool MoveToFirstAttribute()

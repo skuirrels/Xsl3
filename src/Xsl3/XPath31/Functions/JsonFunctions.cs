@@ -8,6 +8,7 @@ using System.Text;
 using System.Xml;
 using System.Xml.XPath;
 using MS.Internal.Xml.Cache;
+using Xsl3.Tree;
 using Xsl3.Xdm;
 
 namespace Xsl3.XPath31.Functions
@@ -596,7 +597,8 @@ namespace Xsl3.XPath31.Functions
                     w.WriteString(b.Value ? "true" : "false");
                     break;
             }
-            w.WriteEndElement();
+            // Writing an empty JSON string used to force a full end tag in serialize().
+            w.WriteEndElement(allowShortcutTag: v is not JsonString);
         }
 
         // ---------------------------------------------------------------- xml-to-json
@@ -662,7 +664,7 @@ namespace Xsl3.XPath31.Functions
 
         private static XdmException Invalid(string message) => new("FOJS0006", $"xml-to-json: {message}");
 
-        private static void WriteJson(StringBuilder sb, XPathNavigator e, bool indent, int depth)
+        private static void WriteJson(StringBuilder sb, XPathNavigator e, bool indent, int depth, bool onlyKey = false)
         {
             if (e.NamespaceURI != FnNamespace)
             {
@@ -673,7 +675,7 @@ namespace Xsl3.XPath31.Functions
             // Restore the element before traversing its children. The caller also uses this
             // cursor to advance to the next sibling, including on forward-only input.
             string elementName = e.LocalName;
-            if (e.MoveToFirstAttribute())
+            if (!onlyKey && e.MoveToFirstAttribute())
             {
                 do
                 {
@@ -704,13 +706,21 @@ namespace Xsl3.XPath31.Functions
                     bool first = true;
                     foreach (XPathNavigator child in Children(e))
                     {
-                        if (!child.MoveToAttribute("key", ""))
+                        // Most members carry only a key. In that case a single lookup also
+                        // proves there are no escaped flags or other attributes to validate.
+                        string? key = (child as CompactNavigator)?.SoleAttribute("key", "");
+                        bool keyOnly = key != null;
+                        bool keyEscaped = false;
+                        if (key == null)
                         {
-                            throw Invalid("a member of a map has no key attribute");
+                            if (!child.MoveToAttribute("key", ""))
+                            {
+                                throw Invalid("a member of a map has no key attribute");
+                            }
+                            key = child.Value;
+                            child.MoveToParent();
+                            keyEscaped = Boolean(child.GetAttribute("escaped-key", ""), "escaped-key");
                         }
-                        string key = child.Value;
-                        child.MoveToParent();
-                        bool keyEscaped = Boolean(child.GetAttribute("escaped-key", ""), "escaped-key");
                         string normal = keyEscaped ? Unescape(key) : key;
                         if (!keys.Add(normal))
                         {
@@ -723,7 +733,7 @@ namespace Xsl3.XPath31.Functions
                         AppendJsonString(sb, key, keyEscaped);
                         sb.Append("\":");
                         if (indent) sb.Append(' ');
-                        WriteJson(sb, child, indent, depth + 1);
+                        WriteJson(sb, child, indent, depth + 1, keyOnly);
                     }
                     if (!first) NewLine(sb, indent, depth);
                     sb.Append('}');
@@ -810,6 +820,7 @@ namespace Xsl3.XPath31.Functions
 
         private static string ScalarText(XPathNavigator e)
         {
+            if (e is CompactNavigator compact && compact.SimpleElementText() is string textOnly) return textOnly;
             string first = "";
             StringBuilder? value = null;
             XPathNavigator c = e.Clone();
