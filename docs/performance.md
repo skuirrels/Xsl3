@@ -3,32 +3,34 @@
 ## JSON and XML conversion in 1.3.18
 
 The parser shares one string for ordinary keys and values that need no
-unescaping. `json-to-xml()` writes nodes directly into the XPath document.
-`xml-to-json()` reuses the cursor visiting each member and appends escaped
-text to the result buffer. The [1.3.15 JSON serializer](#json-serialization-in-1315)
-benchmark measures a different operation, serializing maps and arrays.
+unescaping. When retaining every map member, `json-to-xml()` skips duplicate
+tracking. `xml-to-json()` reuses the cursor visiting each member and appends
+escaped text to the result buffer. For compact input trees, it reads a single
+key attribute or text child without moving the cursor. The
+[1.3.15 JSON serializer](#json-serialization-in-1315) benchmark measures a
+different operation, serializing maps and arrays.
 
 ### Full transforms of 10,000 records
 
 | Conversion | Host | 1.3.17 ms | 1.3.18 ms | 1.3.17 MiB | 1.3.18 MiB | Allocation winner |
 | --- | --- | ---: | ---: | ---: | ---: | --- |
-| JSON → XML | macOS | 62.77 | 36.14 | 52.68 | 22.39 | 1.3.18 |
-| JSON → XML | Linux | 70.36 | 43.67 | 52.68 | 22.39 | 1.3.18 |
-| XML → JSON | macOS | 27.76 | 24.92 | 55.86 | 35.50 | 1.3.18 |
-| XML → JSON | Linux | 32.89 | 30.32 | 55.86 | 35.50 | 1.3.18 |
-| XML → JSON, forward | macOS | 23.90 | 20.80 | 76.21 | 55.84 | 1.3.18 |
-| XML → JSON, forward | Linux | 33.48 | 30.18 | 76.21 | 55.84 | 1.3.18 |
+| JSON → XML | macOS | 63.92 | 52.36 | 52.68 | 35.37 | 1.3.18 |
+| JSON → XML | Linux | 82.48 | 57.30 | 52.68 | 35.37 | 1.3.18 |
+| XML → JSON | macOS | 27.58 | 22.62 | 55.86 | 31.22 | 1.3.18 |
+| XML → JSON | Linux | 56.03 | 32.10 | 55.86 | 31.22 | 1.3.18 |
+| XML → JSON, forward | macOS | 24.33 | 21.76 | 76.21 | 55.84 | 1.3.18 |
+| XML → JSON, forward | Linux | 39.36 | 34.25 | 76.21 | 55.84 | 1.3.18 |
 
 Both directions exceeded the 15% allocation reduction target on both hosts.
-Per-call allocations fell 57.5% for JSON → XML, 36.5% for XML → JSON and
+Per-call allocations fell 32.9% for JSON → XML, 44.1% for XML → JSON and
 26.7% for experimental forward XML input. With escaping enabled, JSON → XML
-allocated 58.3% less. With schema validation it allocated 22.5% less.
-Indented XML → JSON allocated 33.6% less. The XML identity control showed
-unchanged allocations and median time within 3% on both hosts.
+allocated 32.3% less. With schema validation it allocated 12.8% less.
+Indented XML → JSON allocated 40.7% less. The XML identity control showed
+essentially unchanged allocations and median time within 1% on both hosts.
 
-The [harness](https://github.com/skuirrels/Xsl3/tree/1a035771c34ac32479823939b691c42c35b391dc/eng/ConversionProbe)
+The [harness](https://github.com/skuirrels/Xsl3/tree/d4c36841488d42fbc4fb552841738e55cf5c2ae5/eng/ConversionProbe)
 compared 1.3.17 (`5beed4c`) with the 1.3.18 runtime on macOS arm64 (.NET 10.0.14)
-and [Linux](https://github.com/skuirrels/Xsl3/actions/runs/52024544091) (.NET 10.0.16).
+and [Linux](https://github.com/skuirrels/Xsl3/actions/runs/52026962229) (.NET 10.0.16).
 Each host ran four alternating pairs of processes with default tiering.
 The table uses the median of four process medians. Each process warmed up
 15 times and measured 15 calls per large case. Inputs included nested arrays,
@@ -45,27 +47,35 @@ also passed a structural JSON round trip.
 
 ### Small inputs and warm-up
 
-For 200 records, the initial comparison measured 101 calls after 350 warm-ups
-in each direction. XML → JSON immediately followed JSON → XML. Its median
-rose from 1.40 to 1.76 ms on macOS and 1.71 to 2.13 ms on Linux, despite 34%
-lower allocations. The 200-record JSON → XML and forward cases allocated
-56.9% and 26.1% less respectively.
+For 200 records the initial comparison measured 101 calls after 350 warm-ups.
+JSON → XML was 5.9% slower on macOS and 141.1% slower on Linux in this
+window. XML → JSON was 9.2% slower on macOS and 46.9% faster on Linux.
+The Linux JSON → XML result varied from 33% faster to 194% slower by pair.
+These timings depend strongly on when the sample is taken.
 
-A [follow-up](https://github.com/skuirrels/Xsl3/actions/runs/52025013902)
-used the same runtime and input hashes, four alternating pairs of processes
-and 2,500 XML → JSON calls per process. We tested this direction alone and
-after 451 JSON → XML calls. The table shows median total times in seconds.
+We also captured 2,500 consecutive calls in fresh processes for the same
+inputs and runtime, with four alternating pairs per host. The table includes
+warm-up. The [JSON input series](https://github.com/skuirrels/Xsl3/actions/runs/52027832122)
+used the same records as the XML input series in the main comparison.
 
-| Workload | macOS 1.3.17 | macOS 1.3.18 | Linux 1.3.17 | Linux 1.3.18 | Faster median |
+| 200 records, median total seconds | macOS 1.3.17 | macOS 1.3.18 | Linux 1.3.17 | Linux 1.3.18 | Faster median |
 | --- | ---: | ---: | ---: | ---: | --- |
-| XML → JSON alone | 2.05 | 2.02 | 3.52 | 3.26 | 1.3.18 |
-| XML → JSON after JSON → XML, reverse leg only | 1.69 | 1.93 | 2.75 | 3.12 | 1.3.17 |
-| Both legs combined | 3.01 | 2.49 | 4.53 | 3.70 | 1.3.18 |
+| JSON → XML alone | 2.57 | 2.44 | 3.74 | 3.56 | 1.3.18 |
+| XML → JSON alone | 2.10 | 1.85 | 2.86 | 2.59 | 1.3.18 |
+| XML → JSON after 451 JSON → XML calls, reverse leg only | 1.67 | 1.37 | 2.25 | 1.88 | 1.3.18 |
+| Both legs combined | 2.95 | 2.58 | 3.80 | 3.39 | 1.3.18 |
 
-The reverse leg after switching directions took 14.2% longer on macOS and
-13.2% longer on Linux. The last 500 calls were 11–16% faster in both orders
-on both hosts. The difference was concentrated in early calls. Applications
-that switch directions in short bursts should check their own latency.
+For both standalone directions the total fell in every pair. Over the first
+451 JSON → XML calls, the median total fell 7.7% on macOS and rose 0.9% on
+Linux. For the last 500 calls, median time per call fell 8–9% for JSON → XML
+and 19–24% for XML → JSON. Short workloads can still see slower calls.
+
+An [earlier candidate](https://github.com/skuirrels/Xsl3/actions/runs/52024544091)
+built the document directly and changed empty-string serialization. After
+[restoring explicit end tags](https://github.com/skuirrels/Xsl3/actions/runs/52026221944),
+the reverse leg of the mixed workload still took about 6% longer on both
+hosts. We kept the existing XML writer and reader in 1.3.18. The reverse leg
+then took 18.3% less time on macOS and 16.5% less on Linux.
 
 ## Loading compact XML trees in 1.3.17
 

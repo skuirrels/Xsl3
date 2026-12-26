@@ -45,6 +45,15 @@ public class JsonConversionTests
     }
 
     [Fact]
+    public void SerializedEmptyStringsKeepExplicitEndTags()
+    {
+        const string ns = "http://www.w3.org/2005/xpath-functions";
+        Assert.Equal($"<string xmlns=\"{ns}\"></string>", Run("serialize(json-to-xml($s))", "\"\""));
+        Assert.Equal($"<map xmlns=\"{ns}\"><string key=\"\"></string></map>",
+            Run("serialize(json-to-xml($s))", """{"":""}"""));
+    }
+
+    [Fact]
     public void EscapedKeysAndValuesSurviveTheDirectTreeWriter()
     {
         const string json = """{"a\u0001":"b\u0001","plain":"café","quote":"\"\\\n"}""";
@@ -70,6 +79,23 @@ public class JsonConversionTests
         Assert.Equal(BaseUri + "|" + BaseUri + "|true|http://www.w3.org/2005/xpath-functions",
             Run(call + " ! (base-uri(.), base-uri(/*/*[1]), empty(document-uri(.)), namespace-uri-for-prefix('', /*/*[1]))", json));
         Assert.Equal("120|9|10|13|13|10|9|0|a<&", Run(call + "/* ! (string-to-codepoints(*[1]/@key), string-to-codepoints(*[1]), count(*[2]/text()), string(*[3]))", json));
+    }
+
+    [Theory]
+    [InlineData("<string key='k' extra='1'>text</string>")]
+    [InlineData("<string extra='1' key='k'>text</string>")]
+    [InlineData("<string xmlns:m='urn:meta' m:key='k'>text</string>")]
+    [InlineData("<string key='k'><null/></string>")]
+    [InlineData("<number key='k'>1<null/>2</number>")]
+    [InlineData("<null key='k'> </null>")]
+    [InlineData("<null key=''/><null key=''/>")]
+    public void SimpleMemberChecksDoNotBypassValidation(string contents)
+    {
+        string xml = $"<map xmlns='http://www.w3.org/2005/xpath-functions'>{contents}</map>";
+        foreach (bool forward in new[] { false, true })
+        {
+            Assert.Equal("FOJS0006", Assert.Throws<XdmException>(() => Run("xml-to-json(.)", "", xml, forward)).Code);
+        }
     }
 
     [Theory]

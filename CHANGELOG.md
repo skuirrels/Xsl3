@@ -6,11 +6,10 @@
 
 - Fix JSON parsing of literal supplementary Unicode characters in keys and
   values. Literal and escaped forms now compare equally for duplicate checks.
-- Reuse simple JSON strings and build the XPath document directly in
-  `json-to-xml()`, avoiding an intermediate XML string and a second parse.
-- Reduce navigator copies and temporary strings in `xml-to-json()`.
-  [Measurements](docs/performance.md) include slower early calls on small
-  XML inputs when switching conversion directions.
+- Reuse simple JSON strings and skip duplicate-key tracking when
+  `json-to-xml()` retains every member.
+- Reduce navigator copies and temporary strings in `xml-to-json()`. See the
+  [measurements](docs/performance.md) for large and small inputs.
 
 ## [1.3.17](https://github.com/skuirrels/Xsl3/releases/tag/v1.3.17) — 2026-12-26
 
