@@ -23,13 +23,16 @@ namespace Xsl3.Runtime
     {
         public static readonly XmlQuerySequence<T> Empty = new XmlQuerySequence<T>();
 
+        // A default sequence holds its first item inline until a second arrives.
+        // Explicit backing arrays keep their identity and can still be reused.
+        private T? _singleton;
         private T[] _items;
         private int _size;
 
 #if DEBUG
         private const int DefaultCacheSize = 2;
 #else
-        // Xsl3: the first array, allocated on the first Add (most sequences a transformation builds hold 0 or 1 item).
+        // Xsl3: initial capacity on promotion from inline storage.
         private const int DefaultCacheSize = 4;
 #endif
 
@@ -93,8 +96,8 @@ namespace Xsl3.Runtime
         /// </summary>
         public XmlQuerySequence(T value)
         {
-            _items = new T[1];
-            _items[0] = value;
+            _items = Array.Empty<T>();
+            _singleton = value;
             _size = 1;
         }
 
@@ -161,7 +164,7 @@ namespace Xsl3.Runtime
             if (_size == 0)
                 return;
 
-            Array.Copy(_items, 0, array, index, _size);
+            Array.Copy(_items.Length == 0 ? new T[] { _singleton! } : _items, 0, array, index, _size);
         }
 
 
@@ -246,9 +249,7 @@ namespace Xsl3.Runtime
         {
             get
             {
-                ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(index, _size);
-
-                return _items[index];
+                return this[index];
             }
             set { throw new NotSupportedException(); }
         }
@@ -323,7 +324,7 @@ namespace Xsl3.Runtime
             {
                 ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(index, _size);
 
-                return _items[index];
+                return _items.Length == 0 && index == 0 ? _singleton! : _items[index];
             }
             set { throw new NotSupportedException(); }
         }
@@ -333,6 +334,8 @@ namespace Xsl3.Runtime
         /// </summary>
         public int IndexOf(T value)
         {
+            if (_items.Length == 0)
+                return _size == 1 && EqualityComparer<T>.Default.Equals(_singleton!, value) ? 0 : -1;
             int index = Array.IndexOf(_items, value);
             return (index < _size) ? index : -1;
         }
@@ -363,6 +366,7 @@ namespace Xsl3.Runtime
         /// </summary>
         public void Clear()
         {
+            _singleton = default;
             _size = 0;
             OnItemsChanged();
         }
@@ -372,8 +376,16 @@ namespace Xsl3.Runtime
         /// </summary>
         public void Add(T value)
         {
-            EnsureCache();
-            _items[_size++] = value;
+            if (_size == 0 && _items.Length == 0)
+            {
+                _singleton = value;
+                _size = 1;
+            }
+            else
+            {
+                EnsureCache();
+                _items[_size++] = value;
+            }
             OnItemsChanged();
         }
 
@@ -426,13 +438,15 @@ namespace Xsl3.Runtime
         /// </summary>
         private void EnsureCache()
         {
-            T[] cacheNew;
-
-            if (_size >= _items.Length)
+            if (_items.Length == 0)
             {
-                cacheNew = new T[_size == 0 ? DefaultCacheSize : _size * 2];
-                CopyTo(cacheNew, 0);
-                _items = cacheNew;
+                _items = new T[DefaultCacheSize];
+                _items[0] = _singleton!;
+                _singleton = default;
+            }
+            else if (_size == _items.Length)
+            {
+                Array.Resize(ref _items, _size * 2);
             }
         }
 
@@ -500,7 +514,7 @@ namespace Xsl3.Runtime
         /// <summary>
         /// Construct singleton sequence from a single item.
         /// </summary>
-        public XmlQueryItemSequence(XPathItem item) : base(1)
+        public XmlQueryItemSequence(XPathItem item)
         {
             AddClone(item);
         }
