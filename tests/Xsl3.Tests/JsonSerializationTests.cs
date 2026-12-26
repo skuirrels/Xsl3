@@ -1,5 +1,6 @@
 // Licensed under the MIT license. See LICENSE.TXT in the repository root.
 
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -54,14 +55,14 @@ public class JsonSerializationTests
     [Fact]
     public void UpdatesAndRepeatedLookupsPreserveMemberOrderInNestedArrays()
     {
-        var keys = Enumerable.Range(0, 24).Select(i => AtomicValue.OfString($"key{i}")).ToArray();
+        var keys = Enumerable.Range(0, 24).Select(i => AtomicValue.OfString(FormattableString.Invariant($"key{i}"))).ToArray();
         MapItem map = MapItem.Empty;
         for (int i = 0; i < keys.Length; i++)
             map = map.Put(keys[i], Sequences.One(AtomicValue.OfInteger(i)));
         map = map.Put(keys[3], Sequences.One(AtomicValue.OfInteger(-1))).Remove(keys[1]).Put(keys[1], Sequences.Empty);
         var array = ArrayItem.Of(new[] { Sequences.One(map), Sequences.Empty });
         string expected = "[{" + string.Join(",", Enumerable.Range(0, keys.Length).Where(i => i != 1)
-            .Select(i => $"\"key{i}\":{(i == 3 ? -1 : i)}")) + ",\"key1\":null},null]";
+            .Select(i => FormattableString.Invariant($"\"key{i}\":{(i == 3 ? -1 : i)}"))) + ",\"key1\":null},null]";
         Assert.Equal(expected, Serialize(array));
         // Populate the persistent map's lookup cache, which can enumerate in hash order.
         foreach (var key in keys)
