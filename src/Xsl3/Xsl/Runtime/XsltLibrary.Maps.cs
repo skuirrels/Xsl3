@@ -13,7 +13,21 @@ namespace Xsl3.Runtime
     {
         private sealed class ArrayBuilder : FunctionItem
         {
-            public readonly List<IList<XPathItem>> Members = new();
+            private IList<XPathItem>? _first, _second;
+            private List<IList<XPathItem>>? _many;
+
+            public void Add(IList<XPathItem> member)
+            {
+                if (_first == null) _first = member;
+                else if (_second == null) _second = member;
+                else (_many ??= new List<IList<XPathItem>> { _first, _second }).Add(member);
+            }
+
+            public ArrayItem Build() =>
+                _many != null ? ArrayItem.Of(_many) :
+                _first == null ? ArrayItem.Empty :
+                _second == null ? ArrayItem.FromSingle(_first) :
+                ArrayItem.FromPair(_first, _second);
 
             public override int Arity => 0;
             public override SequenceTypeTest ParameterType(int index) => SequenceTypeTest.AnySequence;
@@ -74,11 +88,11 @@ namespace Xsl3.Runtime
         public XPathItem X31ArrayMember(XPathItem builder, IList<XPathItem> member)
         {
             var b = (ArrayBuilder)builder;
-            b.Members.Add(Copy(member));
+            b.Add(Copy(member));
             return b;
         }
 
-        public XPathItem X31ArrayDone(XPathItem builder) => ArrayItem.Of(((ArrayBuilder)builder).Members);
+        public XPathItem X31ArrayDone(XPathItem builder) => ((ArrayBuilder)builder).Build();
 
         /// <summary><c>array { E }</c>: one member per item.</summary>
         public XPathItem X31ArrayOfItems(IList<XPathItem> items)

@@ -316,7 +316,9 @@ namespace Xsl3.Xdm
 
         public override int Arity => 1;
 
-        public override SequenceTypeTest ParameterType(int index) => new(new AtomicTypeTest(AtomicTypes.AnyAtomicType), Cardinality.ExactlyOne);
+        private static readonly SequenceTypeTest s_keyType = new(new AtomicTypeTest(AtomicTypes.AnyAtomicType), Cardinality.ExactlyOne);
+
+        public override SequenceTypeTest ParameterType(int index) => s_keyType;
 
         public override SequenceTypeTest ReturnType => SequenceTypeTest.AnySequence;
 
@@ -328,14 +330,26 @@ namespace Xsl3.Xdm
     {
         public static readonly ArrayItem Empty = new(ImmutableList<IList<XPathItem>>.Empty);
 
-        private readonly ImmutableList<IList<XPathItem>> _members;
+        private readonly IReadOnlyList<IList<XPathItem>> _members;
 
-        private ArrayItem(ImmutableList<IList<XPathItem>> members)
+        private ArrayItem(IReadOnlyList<IList<XPathItem>> members)
         {
             _members = members;
         }
 
         public static ArrayItem Of(IEnumerable<IList<XPathItem>> members) => new(ImmutableList.CreateRange(members));
+
+        // Short square constructors are common fold accumulators. A read-only
+        // snapshot avoids allocating a persistent tree for each intermediate value.
+        internal static ArrayItem FromPair(IList<XPathItem> first, IList<XPathItem> second) =>
+            new(ImmutableArray.Create(first, second));
+
+        internal static ArrayItem FromSingle(IList<XPathItem> member) =>
+            new(ImmutableArray.Create<IList<XPathItem>>(member));
+
+        // Switch to a persistent list on update so repeated appends still share structure.
+        private ImmutableList<IList<XPathItem>> Persistent =>
+            _members as ImmutableList<IList<XPathItem>> ?? ImmutableList.CreateRange(_members);
 
         public int Count => _members.Count;
 
@@ -347,23 +361,25 @@ namespace Xsl3.Xdm
         public IList<XPathItem> Get(BigInteger position) =>
             position >= 1 && position <= Count ? _members[(int)position - 1] : throw new XdmException("FOAY0001", $"Array index {position} is out of bounds (the array has {Count} members)");
 
-        public ArrayItem Append(IList<XPathItem> member) => new(_members.Add(member));
+        public ArrayItem Append(IList<XPathItem> member) => new(Persistent.Add(member));
 
         public ArrayItem Put(BigInteger position, IList<XPathItem> member)
         {
             Get(position);
-            return new(_members.SetItem((int)position - 1, member));
+            return new(Persistent.SetItem((int)position - 1, member));
         }
 
-        public ArrayItem Insert(int index, IList<XPathItem> member) => new(_members.Insert(index, member));
+        public ArrayItem Insert(int index, IList<XPathItem> member) => new(Persistent.Insert(index, member));
 
-        public ArrayItem RemoveAt(int index) => new(_members.RemoveAt(index));
+        public ArrayItem RemoveAt(int index) => new(Persistent.RemoveAt(index));
 
-        public ArrayItem Sub(int start, int length) => new(_members.GetRange(start, length));
+        public ArrayItem Sub(int start, int length) => new(Persistent.GetRange(start, length));
 
         public override int Arity => 1;
 
-        public override SequenceTypeTest ParameterType(int index) => new(new AtomicTypeTest(AtomicTypes.Integer), Cardinality.ExactlyOne);
+        private static readonly SequenceTypeTest s_indexType = new(new AtomicTypeTest(AtomicTypes.Integer), Cardinality.ExactlyOne);
+
+        public override SequenceTypeTest ParameterType(int index) => s_indexType;
 
         public override SequenceTypeTest ReturnType => SequenceTypeTest.AnySequence;
 

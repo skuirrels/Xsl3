@@ -444,7 +444,12 @@ namespace Xsl3.Xdm
         public int Size => Array.Count;
 
         /// <summary>The member at <paramref name="index"/>, from 0 (array:get counts from 1).</summary>
-        public XdmValue Get(int index) => Wrap(Array[index]);
+        public XdmValue Get(int index)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(index);
+            ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(index, Size);
+            return Wrap(Array[index]);
+        }
 
         /// <summary>The members, in order.</summary>
         public IEnumerable<XdmValue> Members => Array.Members.Select(Wrap);
