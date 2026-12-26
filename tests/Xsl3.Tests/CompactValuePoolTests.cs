@@ -172,6 +172,38 @@ public sealed class CompactValuePoolTests
         Assert.Equal(unique.Concat(Enumerable.Reverse(unique)), actual);
     }
 
+    [Fact]
+    public void ShortValuesRemainIndependentAcrossFailedAndSuccessfulLoads()
+    {
+        string[] values = Enumerable.Range(0, 1024).Select(i => i.ToString(CultureInfo.InvariantCulture)).ToArray();
+        CompactDocument first = Load(values);
+        string truncated = "<doc>" + string.Concat(values.Select(v => $"<v>{v}</v>"));
+        Assert.Throws<XmlException>(() => CompactDocument.Load(new StringReader(truncated)));
+        CompactDocument second = Load(Enumerable.Reverse(values));
+
+        Assert.Equal(values, first._values);
+        Assert.Equal(Enumerable.Reverse(values), second._values);
+        Assert.Equal(values[0], first.CreateNavigator().SelectSingleNode("/doc/v[1]")!.Value);
+        Assert.Equal(values[^1], second.CreateNavigator().SelectSingleNode("/doc/v[1]")!.Value);
+    }
+
+    [Fact]
+    public void GrowingPastThePooledTableLimitPreservesExistingValueIds()
+    {
+        // The last pooled table has 2^18 slots and grows at three quarters full.
+        const int count = (1 << 18) * 3 / 4 + 1;
+        var xml = new StringBuilder("<doc>");
+        for (int i = 0; i < count; i++)
+            xml.Append("<v>").Append(i.ToString(CultureInfo.InvariantCulture)).Append("</v>");
+        xml.Append("<v>0</v></doc>");
+        CompactDocument document = CompactDocument.Load(new StringReader(xml.ToString()));
+        Assert.Equal(count, document._values.Length);
+        var last = document.CreateNavigator().SelectSingleNode("/doc/v[last()]/text()")!;
+        Assert.Equal("0", last.Value);
+        Assert.Same(document._values[0], last.Value);
+        Assert.Equal((count - 1).ToString(CultureInfo.InvariantCulture), document._values[^1]);
+    }
+
     [Theory]
     [InlineData(31, 1)]
     [InlineData(32, 1)]

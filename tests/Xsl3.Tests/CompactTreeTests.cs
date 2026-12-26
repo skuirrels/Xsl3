@@ -85,6 +85,31 @@ public class CompactTreeTests
     }
 
     [Theory]
+    [InlineData(32_768)]
+    [InlineData(65_536)]
+    public void OpenElementSpansNodePageBoundary(int pageStart)
+    {
+        // The document and its root occupy slots 0 and 1. Place the parent
+        // in the final slot and its child in the first slot of the next page.
+        var xml = new StringBuilder("<!DOCTYPE doc [<!ELEMENT child (#PCDATA)><!ATTLIST child key ID #REQUIRED>]><doc>");
+        for (int i = 0; i < pageStart - 3; i++) xml.Append("<pad/>");
+        xml.Append("<box xmlns:p='urn:p' p:a='one'><child key='target'>two</child></box><tail/></doc>");
+        var (expected, actual) = Load(xml.ToString(), XmlSpace.Preserve);
+        Assert.True(expected.MoveToId("target"));
+        Assert.True(actual.MoveToId("target"));
+        Same(expected, actual);
+        Assert.True(expected.MoveToParent());
+        Assert.True(actual.MoveToParent());
+        Same(expected, actual);
+        Assert.Equal("one", actual.GetAttribute("a", "urn:p"));
+        Assert.Equal("urn:p", actual.LookupNamespace("p"));
+        Assert.True(expected.MoveToNext());
+        Assert.True(actual.MoveToNext());
+        Same(expected, actual);
+        Assert.Equal("tail", actual.Name);
+    }
+
+    [Theory]
     [InlineData(513)]
     [InlineData(5000)]
     [InlineData(33000)]

@@ -1,6 +1,7 @@
 // Licensed under the MIT license. See LICENSE.TXT in the repository root.
 
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -17,7 +18,7 @@ namespace Xsl3.Tree
         /// whitespace over whitespace), top-level whitespace is dropped, xml:id values are collapsed, and DTD ID
         /// attributes are indexed.
         /// </summary>
-        internal sealed class Builder
+        internal sealed class Builder : IDisposable
         {
             private readonly CompactDocument _doc = new();
             private readonly XmlNameTable _nameTable;
@@ -33,6 +34,9 @@ namespace Xsl3.Tree
             private string[] _values;
             private int _valueCount;
             private ulong[]? _shared;
+            // Only full input trees intern short values. The scratch table holds
+            // hashes and indexes, never strings or storage owned by the finished tree.
+            private ulong[]? _rentedSlots;
             private int _sharedCount;
             private const int ShortValue = 32;
 
@@ -438,11 +442,39 @@ namespace Xsl3.Tree
                 return slot;
             }
 
+            public void Dispose() => ReturnSharedSlots();
+
+            private void ReturnSharedSlots()
+            {
+                if (_rentedSlots is { } slots)
+                {
+                    _shared = _rentedSlots = null;
+                    ArrayPool<ulong>.Shared.Return(slots, clearArray: true);
+                }
+            }
+
+            // Leave tiny tables to the GC and limit each pooled buffer to 2 MiB.
+            // The probe mask needs a power of two. ArrayPool only promises a minimum.
+            private static ulong[]? RentSharedSlots(int size)
+            {
+                if (size < 256 || size > 1 << 18) return null;
+                ulong[] buffer = ArrayPool<ulong>.Shared.Rent(size);
+                if (buffer.Length != size)
+                {
+                    ArrayPool<ulong>.Shared.Return(buffer);
+                    return null;
+                }
+                Array.Clear(buffer);
+                return buffer;
+            }
+
             private void GrowShared()
             {
                 ulong[] previous = _shared!;
                 if (previous.Length > Array.MaxLength / 2) throw new OutOfMemoryException();
-                var expanded = new ulong[previous.Length * 2];
+                int size = previous.Length * 2;
+                ulong[]? rented = RentSharedSlots(size);
+                ulong[] expanded = rented ?? new ulong[size];
                 int mask = expanded.Length - 1;
                 foreach (ulong entry in previous)
                 {
@@ -452,7 +484,9 @@ namespace Xsl3.Tree
                     while (expanded[slot] != 0) slot = (slot + 1) & mask;
                     expanded[slot] = entry;
                 }
+                ReturnSharedSlots();
                 _shared = expanded;
+                _rentedSlots = rented;
             }
 
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -489,8 +523,8 @@ namespace Xsl3.Tree
                     return;
                 }
                 // Temporary trees retain flat arrays; full inputs stop resizing at one page.
-                long proposed = _pool == null ? Math.Min(d._kind.Length + d._kind.Length / 2L, NodePages.Length) : d._kind.Length * 2L;
-                int size = (int)Math.Min(proposed, Array.MaxLength);
+                int limit = _pool == null ? NodePages.Length : Array.MaxLength;
+                int size = (int)Math.Min(d._kind.Length * 2L, limit);
                 if (size <= d._kind.Length) throw new OutOfMemoryException();
                 Array.Resize(ref d._kind, size);
                 Array.Resize(ref d._parent, size);
