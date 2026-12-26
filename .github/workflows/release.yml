@@ -126,7 +126,7 @@ jobs:
   publish-github:
     needs: [build, publish]
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     concurrency:
       # Serialize Latest selection across version tags without replacing queued releases.
       group: github-release
