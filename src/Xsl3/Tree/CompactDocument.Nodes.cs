@@ -14,8 +14,8 @@ public sealed partial class CompactDocument
     // Temporary trees keep their flat arrays and the same indexing fast path.
     private sealed class NodePages
     {
-        // Keep full int columns on the large object heap so collections do not
-        // copy them while a document is live. Limit growth of the first page.
+        // Limit copies during first-page growth while keeping each full int column
+        // (128 KiB) above the default large object heap threshold.
         private const int Shift = 15;
         internal const int Length = 1 << Shift;
         private const int Mask = Length - 1;
