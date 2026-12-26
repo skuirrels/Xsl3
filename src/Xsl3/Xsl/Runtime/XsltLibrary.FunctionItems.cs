@@ -137,6 +137,15 @@ namespace Xsl3.Runtime
             ArgumentCount++;
         }
 
+        // Only X31Fold reuses a two-argument call. The dispatcher passes the
+        // argument lists to the function, never this staging object.
+        internal void ClearFoldArguments()
+        {
+            System.Diagnostics.Debug.Assert(ArgumentCount == 2 && Function.Arity == 2);
+            _first = _second = null;
+            ArgumentCount = 0;
+        }
+
         public IList<XPathItem>[] GetArguments()
         {
             if (ArgumentCount == 0) return Array.Empty<IList<XPathItem>>();
@@ -353,16 +362,18 @@ namespace Xsl3.Runtime
             }
             IList<XPathItem> acc = Copy(zero);
             int n = items.Count;
+            if (n == 0) return acc;
+            var call = new PendingCall(f);
             for (int k = 0; k < n; k++)
             {
                 XPathItem item = items[left ? k : n - 1 - k];
                 // Xsl3 (P4): the previous result is already a private snapshot. Give
                 // the call that snapshot and one owned copy of the input member.
-                var call = new PendingCall(f);
                 if (left) AddOwnedCallArgument(call, acc);
                 AddOwnedCallArgument(call, wrapped ? Copy(((ArrayItem)item)[0]) : Sequences.One(Unshare(item)));
                 if (!left) AddOwnedCallArgument(call, acc);
                 acc = Copy(InvokeCall(call));
+                call.ClearFoldArguments();
             }
             return acc;
         }
@@ -622,7 +633,7 @@ namespace Xsl3.Runtime
         public double X31Count(IList<XPathItem> items) => items.Count;
 
         /// <summary>A sequence as a single item (an array with one member), so that it survives a QIL loop as one value.</summary>
-        public XPathItem X31Wrap(IList<XPathItem> value) => ArrayItem.Of(new[] { Copy(value) });
+        public XPathItem X31Wrap(IList<XPathItem> value) => ArrayItem.FromSingle(Copy(value));
 
         public IList<XPathItem> X31Unwrap(XPathItem wrapped) => ((ArrayItem)wrapped)[0];
 
@@ -630,7 +641,7 @@ namespace Xsl3.Runtime
         public XPathItem X31ArrayOfWrapped(IList<XPathItem> wrapped) => ArrayItem.Of(wrapped.Select(w => ((ArrayItem)w)[0]));
 
         public IList<XPathItem> X31ArrayMembersWrapped(IList<XPathItem> array) =>
-            ((ArrayItem)array[0]).Members.Select(m => (XPathItem)ArrayItem.Of(new[] { m })).ToList();
+            ((ArrayItem)array[0]).Members.Select(m => (XPathItem)ArrayItem.FromSingle(m)).ToList();
 
         public IList<XPathItem> X31MapKeys(IList<XPathItem> map) => ((MapItem)map[0]).Keys.Cast<XPathItem>().ToList();
 
