@@ -27,6 +27,14 @@ namespace Xsl3.Runtime
                     throw new XdmException("SERE0023", $"The json output method can't serialize a sequence of {items.Count} items");
                 }
                 Json(sb, items.Count == 0 ? null : items[0], extras, 0);
+                // Write the completed builder in chunks. Normalization needs the
+                // whole string, and custom writers may override only Write(string).
+                if (extras.Normalization == null &&
+                    (output.GetType() == typeof(StreamWriter) || output.GetType() == typeof(StringWriter)))
+                {
+                    output.Write(sb);
+                    return;
+                }
             }
             else
             {
@@ -162,7 +170,7 @@ namespace Xsl3.Runtime
                     var seen = extras.AllowDuplicateNames || map.HasOnlyStringKeys
                         ? null : new HashSet<string>(System.StringComparer.Ordinal);
                     bool first = true;
-                    foreach (var (key, value) in map.Entries)
+                    foreach (var (key, value, _) in map.SerializationEntries)
                     {
                         string name = key.Value;
                         if (seen != null && !seen.Add(name))
@@ -215,6 +223,12 @@ namespace Xsl3.Runtime
                         _ => NodeAsXml(node),
                     }, extras.CharacterMap);
                     break;
+                case IntegerValue integer:
+                    JsonNumber(sb, integer.Integer, null);
+                    break;
+                case DecimalValue dec:
+                    JsonNumber(sb, dec.Decimal, Lexical.DecimalFormat);
+                    break;
                 case AtomicValue a:
                     switch (a.Type.Primitive)
                     {
@@ -240,6 +254,17 @@ namespace Xsl3.Runtime
             }
         }
 
+        // Keep the stack buffer out of the recursive Json frame. Decimal fits
+        // including sign and point, whereas XPath integers can be arbitrarily large.
+        private static void JsonNumber<T>(StringBuilder sb, T number, string? format) where T : struct, System.ISpanFormattable
+        {
+            System.Span<char> buffer = stackalloc char[32];
+            if (number.TryFormat(buffer, out int written, format, InvariantNumberFormat.Info))
+                sb.Append(buffer[..written]);
+            else
+                sb.Append(number.ToString(format, InvariantNumberFormat.Info));
+        }
+
         // A map entry's value or an array member: one item, or null for none (SERE0023 for more).
         private static XPathItem? Single(IList<XPathItem> value) => value.Count switch
         {
@@ -260,13 +285,21 @@ namespace Xsl3.Runtime
         private static void JsonString(StringBuilder sb, string s, IReadOnlyDictionary<int, string>? map)
         {
             sb.Append('"');
-            foreach (char c in s)
+            int start = 0;
+            for (int i = 0; i < s.Length; i++)
             {
+                char c = s[i];
                 if (map != null && map.TryGetValue(c, out string? replacement))
                 {
-                    sb.Append(replacement);
+                    sb.Append(s, start, i - start).Append(replacement);
+                    start = i + 1;
                     continue;
                 }
+                if (c >= ' ' && c is not ('"' or '\\' or '/' or >= '\u007f' and <= '\u009f'))
+                    continue;
+
+                sb.Append(s, start, i - start);
+                start = i + 1;
                 switch (c)
                 {
                     case '"': sb.Append("\\\""); break;
@@ -278,17 +311,11 @@ namespace Xsl3.Runtime
                     case '\r': sb.Append("\\r"); break;
                     case '\t': sb.Append("\\t"); break;
                     default:
-                        if (c < 0x20 || c is >= '\u007f' and <= '\u009f')
-                        {
-                            sb.Append("\\u").Append(((int)c).ToString("X4", CultureInfo.InvariantCulture));
-                        }
-                        else
-                        {
-                            sb.Append(c);
-                        }
+                        sb.Append("\\u").Append(((int)c).ToString("X4", CultureInfo.InvariantCulture));
                         break;
                 }
             }
+            sb.Append(s, start, s.Length - start);
             sb.Append('"');
         }
 

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## [1.3.15](https://github.com/skuirrels/Xsl3/releases/tag/v1.3.15) — 2026-12-26
+
+- Reduce JSON serialization allocations by checking map order before sorting, formatting
+  integers and decimals into a temporary buffer and copying unescaped text in runs.
+- Write completed JSON to standard stream and string writers without making a second
+  full-size string when Unicode normalization is off.
+
 ## [1.3.14](https://github.com/skuirrels/Xsl3/releases/tag/v1.3.14) — 2026-12-25
 
 - Reduce temporary allocations in `translate()` and avoid building a second lookup table
