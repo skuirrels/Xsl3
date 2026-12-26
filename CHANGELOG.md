@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## [1.3.17](https://github.com/skuirrels/Xsl3/releases/tag/v1.3.17) — 2026-12-26
+
+- Reduce array copying while loading XML into the compact tree. Full input trees
+  grow in 32,768-node pages after the initial columns fill.
+- Reuse temporary buffers for looking up short XML values. Each document keeps
+  its own strings and node data.
+- Sync vendored helpers with .NET runtime changes through 25 December 2026.
+  Use `Array.MaxLength` for string builder growth and remove an unnecessary
+  `unsafe` modifier from hex conversion.
+
 ## [1.3.16](https://github.com/skuirrels/Xsl3/releases/tag/v1.3.16) — 2026-12-26
 
 - Store single items directly in default query sequences and use compact immutable

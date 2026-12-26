@@ -1,5 +1,71 @@
 # Performance
 
+## Loading compact XML trees in 1.3.17
+
+Full input trees now grow their first node columns by doubling up to 32,768
+nodes. Further nodes go into pages of the same size. Earlier versions resized
+the initial columns up to 262,144 nodes. Temporary trees retain their
+flat layout. The short-value index reuses cleared buffers of 2 KiB to 2 MiB
+from the shared array pool. Only hashes and indexes go in those buffers.
+The document owns its strings and node columns.
+
+### Full transforms, including XML parsing
+
+These results compare 1.3.16 (`462d116`) with the 1.3.17 runtime using the
+public `XslCompiledTransform` tree path. MiB means managed allocations on the
+transform thread per warmed call. The last column compares **allocations**.
+Timings varied by workload.
+
+| Orders and transform | Host | 1.3.16 ms | 1.3.17 ms | 1.3.16 MiB | 1.3.17 MiB | Reduction | Allocation winner |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| 22,000 grouping | macOS | 47.22 | 48.42 | 54.16 | 40.36 | 25.5% | 1.3.17 |
+| 22,000 grouping | Linux | 120.47 | 113.32 | 54.16 | 40.36 | 25.5% | 1.3.17 |
+| 22,000 identity | macOS | 50.51 | 48.11 | 56.55 | 42.75 | 24.4% | 1.3.17 |
+| 22,000 identity | Linux | 121.44 | 115.30 | 56.55 | 42.75 | 24.4% | 1.3.17 |
+| 44,000 grouping | macOS | 106.00 | 105.90 | 94.26 | 80.05 | 15.1% | 1.3.17 |
+| 44,000 grouping | Linux | 253.82 | 242.09 | 94.26 | 80.05 | 15.1% | 1.3.17 |
+| 44,000 identity | macOS | 96.62 | 97.19 | 99.00 | 84.80 | 14.3% | 1.3.17 |
+| 44,000 identity | Linux | 237.08 | 231.34 | 99.00 | 84.80 | 14.3% | 1.3.17 |
+
+Both hosts met the 15% allocation goal for grouping at both sizes and for
+identity at 22,000 orders. The 44,000-order identity case fell just short.
+Grouping at 88,000 orders saved 9.0%. At 2,200 orders, grouping and identity
+saved 9.6% and 9.2% respectively. Smaller inputs and documents that end just
+after a page boundary can see different results.
+
+### Controls and method
+
+The [comparison harness](https://github.com/skuirrels/Xsl3/tree/2d0683462357ca9799ae58355c590351976dfac7/eng/TransformProbe)
+ran four alternating process pairs on macOS (.NET 10.0.14) and
+[Linux](https://github.com/skuirrels/Xsl3/actions/runs/52003190587) (.NET 10.0.16)
+with default tiering. The rows above use the median of four process medians,
+each with 24 warm-ups and 13 measured calls. Each process compiled separately,
+read the same generated XML from a string and wrote timed results to a null
+stream. Input hashes and serialized output hashes before and after timing
+matched across versions and hosts for all 13 comparisons.
+
+The 44,000-order pre-parsed controls used the same whitespace policy.
+Their allocations were unchanged. The comparison with the PR base (`bdfb78e`)
+also saved 15.1% on 44,000-order grouping. In the Linux release comparison,
+median peak process working set for that transform fell from 218 to 191 MiB.
+The shared pool can retain buffers after a call, so fewer allocated bytes
+do not imply equivalent savings in resident memory.
+
+The 22,000-order fold and JSON controls allocated 17.5% and 10.8% less.
+JSON took 2.5% longer on macOS and 4.5% longer on Linux.
+A [longer Linux check](https://github.com/skuirrels/Xsl3/actions/runs/52005022584)
+found JSON slower in all eight pairs. Its median rose from 349.06 to 358.20 ms
+(+2.6%). At 2,200 orders, median grouping and identity times increased by
+2.4% and 0.8%. Two of the eight grouping pairs took 54% and 59% longer.
+We retained both in the results.
+
+An [earlier 16,384-node layout](https://github.com/skuirrels/Xsl3/actions/runs/52000170927)
+showed large Linux slowdowns. An [eight-pair comparison](https://github.com/skuirrels/Xsl3/actions/runs/52001584611)
+reproduced the JSON slowdown and showed smaller differences for grouping and
+folds. We chose 32,768 nodes to keep full integer columns above the default
+large object heap threshold and [checked the layout](https://github.com/skuirrels/Xsl3/actions/runs/52001633131)
+before simplifying first-page growth. The results above include both changes.
+
 ## XPath sequences and higher-order functions in 1.3.16
 
 The [fold workload](../bench/corpus/xslt30/micro/fold-left.xsl) reads decimal order totals,
