@@ -23,18 +23,18 @@ jobs:
           git rev-parse HEAD HEAD:src/Xsl3 v1.3.16^{commit} | tee evidence/source.txt
           test "$(git rev-parse v1.3.16^{commit})" = 462d116ff9a855873886764d50ccf3a33061d783
           git worktree add --detach ../baseline v1.3.16
-          git worktree add --detach ../mainbase bdfb78ee259c64325f993f1055e1d44475493747
+          git worktree add --detach ../mainbase 5a607bffe29f74a9da261ad11c671681b35f0795
           git diff --exit-code v1.3.16 HEAD -- bench
           dotnet build ../baseline/bench/Xsl3.Benchmarks -f net10.0 -c Release
           dotnet build eng/TransformProbe/PerfProbe.csproj -c Release -o evidence/base -p:BenchmarkDir="$PWD/../baseline/bench/Xsl3.Benchmarks/bin/Release/net10.0"
           dotnet build src/Xsl3 -c Release -f net10.0
           cp -a evidence/base evidence/released
-          cp -a evidence/base evidence/main
+          cp -a evidence/base evidence/small
           dotnet build ../mainbase/src/Xsl3 -c Release -f net10.0
-          cp ../mainbase/src/Xsl3/bin/Release/net10.0/Xsl3.dll evidence/main/
+          cp ../mainbase/src/Xsl3/bin/Release/net10.0/Xsl3.dll evidence/small/
           cp -a evidence/base evidence/batch
           cp src/Xsl3/bin/Release/net10.0/Xsl3.dll evidence/batch/
-          sha256sum evidence/{released,main,batch}/{Xsl3,PerfProbe}.dll | tee evidence/binaries.txt
+          sha256sum evidence/{released,small,batch}/{Xsl3,PerfProbe}.dll | tee evidence/binaries.txt
           for n in 100 2200 22000 44000 88000; do
             dotnet evidence/base/PerfProbe.dll gen "$n" "evidence/orders-$n.xml"
           done

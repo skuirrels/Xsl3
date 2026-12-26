@@ -62,6 +62,8 @@ GC.WaitForPendingFinalizers();
 GC.Collect();
 var time = new double[repeats];
 var allocated = new long[repeats];
+TimeSpan paused = GC.GetTotalPauseDuration();
+int[] collections = [GC.CollectionCount(0),GC.CollectionCount(1),GC.CollectionCount(2)];
 if (profile) ProfileMarkers.Log.MeasureStart();
 for (int i = 0; i < repeats; i++)
 {
@@ -73,8 +75,10 @@ for (int i = 0; i < repeats; i++)
     time[i] = Stopwatch.GetElapsedTime(begin, end).TotalMilliseconds;
 }
 if (profile) ProfileMarkers.Log.MeasureStop();
+double pause=(GC.GetTotalPauseDuration()-paused).TotalMilliseconds/repeats;
+for(int i=0;i<3;i++) collections[i]=GC.CollectionCount(i)-collections[i];
 if (Fingerprint() != fingerprint) throw new InvalidOperationException("Output fingerprint changed");
-Console.WriteLine(JsonSerializer.Serialize(new { cold, peak = Process.GetCurrentProcess().PeakWorkingSet64, runtime = RuntimeInformation.FrameworkDescription, fingerprint, compile, time, allocated }));
+Console.WriteLine(JsonSerializer.Serialize(new { pause, collections, cold, peak = Process.GetCurrentProcess().PeakWorkingSet64, runtime = RuntimeInformation.FrameworkDescription, fingerprint, compile, time, allocated }));
 
 [EventSource(Name = "Xsl3-TreePerf")]
 sealed class ProfileMarkers : EventSource
