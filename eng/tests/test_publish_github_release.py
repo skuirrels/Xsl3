@@ -234,6 +234,32 @@ class ReleaseTests(unittest.TestCase):
             self.publish()
         self.assertEqual([], self.commands)
 
+    def test_existing_draft_disappearing_during_digest_retry_is_not_recreated(self):
+        expected = publisher.release_assets(self.packages, self.tag[1:])
+        self.release = dict(tag_name=self.tag, draft=True, prerelease=False, assets=[
+            dict(name=name, state="uploaded", digest=f"sha256:{digest}") for name, digest in expected.items()])
+        pending = dict(self.release, assets=[dict(self.release["assets"][0], digest=None)])
+        snapshots = iter((pending, None, self.release))
+        self.release_snapshot = lambda _: next(snapshots)
+        self.publish()
+        self.assertEqual(["edit"], [command[1] for command in self.commands])
+        self.assertEqual(2, self.clock.sleep.call_count)
+
+    def test_first_existing_draft_digest_mismatch_is_fatal(self):
+        expected = publisher.release_assets(self.packages, self.tag[1:])
+        good = dict(tag_name=self.tag, draft=True, prerelease=False, assets=[
+            dict(name=name, state="uploaded", digest=f"sha256:{digest}") for name, digest in expected.items()])
+        bad = dict(good, assets=[dict(good["assets"][0], digest="sha256:wrong"), *good["assets"][1:]])
+        self.release = good
+        snapshots = iter((bad, good))
+        self.release_snapshot = lambda _: next(snapshots)
+        with self.assertRaisesRegex(RuntimeError, "Mismatched GitHub release asset digest"):
+            self.publish()
+        self.mock_gh.assert_called_once()
+        self.clock.sleep.assert_not_called()
+        self.assertEqual([], self.commands)
+        self.verify.assert_not_called()
+
     def test_prerelease_does_not_become_latest(self):
         self.tag = "v1.3.6-beta.1"
         self.notes.unlink()

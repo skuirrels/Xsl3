@@ -193,26 +193,34 @@ def publish(repository, tag, packages, notes):
     expected = release_assets(packages, version)
     verify_nuget(packages, version)
 
-    all_releases = wait_for_visibility(lambda deadline: read_releases(repository, deadline),
-                                       f"authenticated GitHub release list for {tag}",
-                                       time.monotonic() + GITHUB_VISIBILITY_SECONDS)
-    release = release_for(all_releases, tag)
-    if release is None:
-        notes_args = ("--notes-file", str(notes)) if notes.is_file() else ("--generate-notes",)
-        gh("release", "create", tag, "-R", repository, "--verify-tag", "--draft",
-           f"--prerelease={str(prerelease).lower()}", "--title", f"Xsl3 {version}", *notes_args)
+    # Only the first successful listing may authorize creation. Once a draft
+    # has been seen, a later missing result is a visibility delay.
+    first_listing = True
 
     def asset_snapshot(deadline):
+        nonlocal first_listing
         all_releases = read_releases(repository, deadline)
         release = release_for(all_releases, tag)
+        can_create = first_listing
+        first_listing = False
         if release is None:
+            if can_create:
+                return None
             raise VisibilityPending(f"No GitHub release for {tag} in the authenticated list")
         if release["prerelease"] != prerelease:
             raise RuntimeError(f"GitHub prerelease status does not match {tag}")
         return release, missing_assets(release, expected), all_releases
 
-    release, missing, all_releases = wait_for_visibility(
-        asset_snapshot, f"GitHub draft and asset metadata for {tag}", time.monotonic() + GITHUB_VISIBILITY_SECONDS)
+    snapshot = wait_for_visibility(asset_snapshot, f"authenticated GitHub release list for {tag}",
+                                   time.monotonic() + GITHUB_VISIBILITY_SECONDS)
+    if snapshot is None:
+        notes_args = ("--notes-file", str(notes)) if notes.is_file() else ("--generate-notes",)
+        gh("release", "create", tag, "-R", repository, "--verify-tag", "--draft",
+           f"--prerelease={str(prerelease).lower()}", "--title", f"Xsl3 {version}", *notes_args)
+        snapshot = wait_for_visibility(asset_snapshot, f"GitHub draft and asset metadata for {tag}",
+                                       time.monotonic() + GITHUB_VISIBILITY_SECONDS)
+
+    release, missing, all_releases = snapshot
     if release["draft"] and missing:
         gh("release", "upload", tag, "-R", repository, *(str(packages / name) for name in missing))
 
