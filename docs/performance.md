@@ -1,5 +1,51 @@
 # Performance
 
+## XPath sequences and higher-order functions in 1.3.16
+
+The [fold workload](../bench/corpus/xslt30/micro/fold-left.xsl) reads decimal order totals,
+computes a sum and maximum with a two-member array, then runs `filter`, `for-each`
+and `for-each-pair`. The measurements cover the entire transform. They do not
+isolate a speedup for any one function.
+
+| Orders and input | Host | 1.3.15 ms | 1.3.16 ms | 1.3.15 MiB | 1.3.16 MiB | Allocation reduction | Elapsed time winner |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| 44,000 XML | macOS | 137.36 | 124.43 | 174.76 | 143.21 | 18.1% | 1.3.16 |
+| 44,000 XML | Linux | 258.40 | 231.70 | 174.76 | 143.21 | 18.1% | 1.3.16 |
+| 44,000 pre-parsed | macOS | 67.75 | 61.00 | 117.82 | 86.26 | 26.8% | No clear winner |
+| 44,000 pre-parsed | Linux | 133.83 | 121.02 | 117.82 | 86.26 | 26.8% | 1.3.16 |
+| 2,200 XML | macOS | 5.84 | 4.98 | 9.79 | 8.22 | 16.1% | No clear winner |
+| 2,200 XML | Linux | 8.76 | 8.07 | 9.79 | 8.22 | 16.1% | 1.3.16 |
+
+The 44,000-order transform including XML parsing allocated 31.6 MiB less
+per call on both hosts, exceeding the 15% allocation target. Elapsed time fell
+in every pair, by 6.9–10.1% on macOS and 8.8–11.2% on Linux. The median
+reduction met the 10% time target on Linux (10.3%) and fell short on macOS
+(9.4%). Allocations count managed bytes on the transform thread, not peak
+process memory. The time winner column requires agreement across all pairs.
+
+The [harness](https://github.com/skuirrels/Xsl3/tree/5eb421cecd8cc54dacd3eefec19e5dd0a4292071/eng/TransformProbe)
+compared the 1.3.15 runtime (`7a6f129`) with the 1.3.16 runtime on macOS
+(.NET 10.0.14) and [one Linux runner](https://github.com/skuirrels/Xsl3/actions/runs/51955519715)
+(.NET 10.0.16). Each used the public `XslCompiledTransform` tree API, default
+tiering and four process pairs in alternating order. Results are medians of
+process medians. Each large case warmed up 16 times before seven calls with
+XML parsing or five calls with pre-parsed input. The small case used 180
+warm-ups and 31 calls. Timed output went to a null stream. All ten cases
+had matching input and serialized output hashes across versions and hosts,
+with output checked before and after timing. Compilation was separate.
+A macOS compile-only check (four pairs, 30 warm-ups and 101 calls) measured
+0.816 vs 0.818 ms and 316,560 allocated bytes for both versions.
+
+At 22,000 orders, Linux control medians ranged from 7.0% faster to 1.0% slower.
+On macOS, identity, string handling, JSON and iteration varied by less than 2.5%.
+Grouping took 4.9% longer, maps 8.0% longer and sorting 18.2% longer in the
+initial macOS comparison. A longer macOS check used eight alternating pairs, 32
+warm-ups and 21 timed calls per process. It did not reproduce a consistent
+slowdown. Maps measured 87.48 vs 82.94 ms and sorting 69.52 vs 67.37 ms.
+Grouping measured 54.38 vs 55.92 ms (+2.8%), with five of eight pairs
+faster and individual differences ranging from 8.7% faster to 12.0% slower.
+The Linux grouping median changed by +0.2%.
+
 ## JSON serialization in 1.3.15
 
 The [JSON workload](../bench/corpus/xslt30/micro/json.xsl) builds nested maps and arrays

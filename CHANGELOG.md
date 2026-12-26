@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## [1.3.16](https://github.com/skuirrels/Xsl3/releases/tag/v1.3.16) — 2026-12-26
+
+- Store single items directly in default query sequences and use compact immutable
+  storage for one- and two-member XPath array constructors.
+- Reuse the call object within a fold and share the immutable parameter types used
+  when calling maps and arrays. Each callback still receives its own argument values.
+
 ## [1.3.15](https://github.com/skuirrels/Xsl3/releases/tag/v1.3.15) — 2026-12-26
 
 - Reduce JSON serialization allocations by checking map order before sorting, formatting
