@@ -38,7 +38,8 @@ namespace Xsl3.Tree
             // hashes and indexes, never strings or storage owned by the finished tree.
             private ulong[]? _rentedSlots;
             private int _sharedCount;
-            private const int ShortValue = 32;
+            private const int MaxPooledSlots = 1 << 18;
+            internal const int ShortValue = 32;
 
             // Open elements, and their base URIs.
             private int[] _open;
@@ -314,14 +315,14 @@ namespace Xsl3.Tree
                 while (reader.Read());
             }
 
-            // Read ordinary untyped documents in one pass. Leave any event requiring
-            // additional metadata or text merging for the general loop.
+            // True at EOF. On false the general loop resumes at the current
+            // event with the same open elements and any pending text. DTDs
+            // always transfer control before the first element. Only the
+            // stock reader has the chunk-filling behaviour ReadChars uses.
             private bool ReadSimple(XmlReader reader, string? xmlnsUri, char[] scratch)
             {
                 Span<int> names = stackalloc int[NameSlotCount];
                 names.Clear();
-                Span<int> singles = stackalloc int[128];
-                singles.Clear();
                 Span<int> whitespace = stackalloc int[ShortValue + 1];
                 whitespace.Clear();
                 CompactDocument d = _doc;
@@ -361,7 +362,7 @@ namespace Xsl3.Tree
                                 d._attrOwner[index] = owner;
                                 d._attrName[index] = ReaderName(names, "", reader.LocalName, ns);
                                 ReadOnlySpan<char> value = ReadChars(reader, scratch, out string? original);
-                                d._attrValue[index] = InputValue(value, original, singles);
+                                d._attrValue[index] = Value(value, original);
                                 ref int first = ref d.DataAt(owner);
                                 if (first == None) first = index;
                                 d._attrCount = index + 1;
@@ -403,7 +404,7 @@ namespace Xsl3.Tree
                                     slot = id + 1;
                                 }
                             }
-                            else id = InputValue(value, original, singles);
+                            else id = Value(value, original);
                             Child(kind, None, id);
                             continue;
                         }
@@ -417,24 +418,14 @@ namespace Xsl3.Tree
                 }
             }
 
-            // Avoid hashing a repeated single ASCII character. Indexes are
-            // stored plus one so a zero-initialized slot means no match.
-            [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            private int InputValue(ReadOnlySpan<char> value, string? original, Span<int> singles)
-            {
-                if (value.Length != 1 || value[0] >= singles.Length) return Value(value, original);
-                ref int slot = ref singles[value[0]];
-                if (slot == 0) slot = Value(value, original) + 1;
-                return slot - 1;
-            }
-
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
             private static ReadOnlySpan<char> ReadChars(XmlReader reader, char[] scratch, out string? original)
             {
                 int count = reader.ReadValueChunk(scratch, 0, scratch.Length);
                 original = null;
                 // XmlTextReaderImpl fills the buffer unless the value ends
-                // or a surrogate pair would be split across chunks.
+                // or a surrogate pair would be split across chunks. Check
+                // both boundary counts, including a pair across input reads.
                 if (count < scratch.Length - 1) return scratch.AsSpan(0, count);
 
                 original = ReadLongValue(reader, scratch, count);
@@ -443,13 +434,23 @@ namespace Xsl3.Tree
 
             private static string ReadLongValue(XmlReader reader, char[] scratch, int count)
             {
-                var builder = new StringBuilder();
-                do
+                char[] buffer = ArrayPool<char>.Shared.Rent(4096);
+                try
                 {
+                    int more = reader.ReadValueChunk(buffer, 0, buffer.Length);
+                    if (more < buffer.Length - 1)
+                        return string.Concat(scratch.AsSpan(0, count), buffer.AsSpan(0, more));
+
+                    var builder = new StringBuilder();
                     builder.Append(scratch, 0, count);
-                    count = reader.ReadValueChunk(scratch, 0, scratch.Length);
-                } while (count > 0);
-                return builder.ToString();
+                    do
+                    {
+                        builder.Append(buffer, 0, more);
+                        more = reader.ReadValueChunk(buffer, 0, buffer.Length);
+                    } while (more > 0);
+                    return builder.ToString();
+                }
+                finally { ArrayPool<char>.Shared.Return(buffer, clearArray: true); }
             }
 
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -457,7 +458,8 @@ namespace Xsl3.Tree
             {
                 ref int slot = ref names[NameSlot(local)];
                 int id = slot - 1;
-                if (id >= 0 && ReferenceEquals(local, _local![id]) && ReferenceEquals(ns, _uri![id]) && ReferenceEquals(prefix, _prefix![id]))
+                if (id >= 0 && ReferenceEquals(local, _local![id]) &&
+                    ReferenceEquals(ns, _uri![id]) && ReferenceEquals(prefix, _prefix![id]))
                     return id;
                 id = Name(prefix, local, ns);
                 slot = id + 1;
@@ -505,7 +507,7 @@ namespace Xsl3.Tree
 
             private void GrowAttributes(int count)
             {
-                int size = Math.Max(4, count * (count is >= 256 and < 16384 && _buffers != null ? 4 : 2));
+                int size = Math.Max(4, count * (_buffers != null && count < 16384 ? 4 : 2));
                 if (_buffers is { } buffers)
                 {
                     Resize(ref _doc._attrOwner, ref buffers.Owner, size, 1 << 18);
@@ -640,7 +642,8 @@ namespace Xsl3.Tree
                     slot = SharedSlot(value, hash, _shared);
                     int existing = (int)(_shared[slot] & uint.MaxValue) - 1;
                     if (existing >= 0) return existing;
-                    if (_sharedCount >= (_shared.Length < 1 << 18 ? _shared.Length / 2 : _shared.Length - _shared.Length / 4))
+                    int limit = _shared.Length < MaxPooledSlots ? _shared.Length / 2 : _shared.Length - _shared.Length / 4;
+                    if (_sharedCount >= limit)
                     {
                         GrowShared();
                         slot = SharedSlot(value, hash, _shared);
@@ -710,7 +713,7 @@ namespace Xsl3.Tree
             // The probe mask needs a power of two. ArrayPool only promises a minimum.
             private static ulong[]? RentSharedSlots(int size)
             {
-                if (size < 256 || size > 1 << 18) return null;
+                if (size < 256 || size > MaxPooledSlots) return null;
                 ulong[] buffer = ArrayPool<ulong>.Shared.Rent(size);
                 if (buffer.Length != size)
                 {

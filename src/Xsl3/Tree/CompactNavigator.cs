@@ -159,6 +159,18 @@ namespace Xsl3.Tree
             }
         }
 
+        // The builder interns short strings across attributes and text.
+        // Multi-node string values and namespaces have no such index.
+        internal int StoredValueIndex()
+        {
+            if (_attr != None) return _doc._attrValue[_attr];
+            if (_ns != None) return None;
+            if (_doc.Kind(_node) is not ((int)XPathNodeType.Element or (int)XPathNodeType.Root))
+                return _doc.DataAt(_node);
+            int child = _node + 1;
+            return _doc.EndAt(_node) == child + 1 && _doc.IsText(child) ? _doc.DataAt(child) : None;
+        }
+
         public override string Value
         {
             get

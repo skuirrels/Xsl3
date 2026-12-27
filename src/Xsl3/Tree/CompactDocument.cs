@@ -24,6 +24,8 @@ namespace Xsl3.Tree
 
         internal const int None = -1;
 
+        // Flat for small trees. For paged inputs these fields alias the last
+        // page for appends. Random accesses go through the page-aware helpers.
         // Nodes; 0 is the document node. _kind holds the XPathNodeType, and EmptyTag for an element written <e/>.
         internal byte[] _kind = null!;
         internal int[] _parent = null!;         // None for the document node
@@ -419,6 +421,7 @@ namespace Xsl3.Tree
         }
 
         /// <summary>The expanded-name id of a local name and namespace, or Absent when no node in the tree has it.</summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
         internal int ExpandedId(string localName, string namespaceUri)
         {
             if (string.IsNullOrEmpty(localName) || namespaceUri == null) return Absent;
