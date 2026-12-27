@@ -1,6 +1,5 @@
 // Licensed under the MIT license. See LICENSE.TXT in the repository root.
 
-using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -57,7 +56,7 @@ namespace Xsl3.Runtime
             if (!composite && collation == Collation.CodepointUri && values.Count == 1
                 && values[0] is XPathNavigator node && Schema.SchemaTypes.TypeOf(node) == null)
             {
-                return new List<XPathItem>(1) { NodeKey(node) };
+                return new List<XPathItem>(1) { NodeAtom(node, key: true) };
             }
 
             var result = new List<XPathItem>(values.Count);
@@ -81,30 +80,6 @@ namespace Xsl3.Runtime
                 }
             }
             return result;
-        }
-
-        // Per transform, reuse the immutable atom for frequently repeated
-        // short values. Different documents and different value indexes may
-        // map to the same slot, so always compare the full lexical value.
-        private Xdm.StringValue?[]? _nodeKeys;
-        private int _shortKeyCount;
-
-        private Xdm.StringValue NodeKey(XPathNavigator node)
-        {
-            if (node is Tree.CompactNavigator compact && compact.StoredValueIndex() is int index and >= 0)
-            {
-                string value = compact.Document._values[index];
-                // Defer the 16 KiB table on small inputs. A miss allocates
-                // the same key as the ordinary path and retains no navigator.
-                if (value.Length > Tree.CompactDocument.Builder.ShortValue ||
-                    (_nodeKeys == null && ++_shortKeyCount <= 256))
-                    return AtomicValue.OfString(CodepointKeyString(value));
-                var keys = _nodeKeys ??= new Xdm.StringValue?[2048];
-                ref Xdm.StringValue? slot = ref keys[index & (keys.Length - 1)];
-                if (slot is { } hit && value.AsSpan().SequenceEqual(hit.String.AsSpan(1))) return hit;
-                return slot = AtomicValue.OfString(CodepointKeyString(value));
-            }
-            return AtomicValue.OfString(CodepointKeyString(node.Value));
         }
 
         private readonly Dictionary<string, Collation> _keyCollations = new(System.StringComparer.Ordinal);
