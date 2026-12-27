@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## [1.3.18](https://github.com/skuirrels/Xsl3/releases/tag/v1.3.18) — 2026-12-27
+
+- Fix JSON parsing of literal supplementary Unicode characters in keys and
+  values. Literal and escaped forms now compare equally for duplicate checks.
+- Reuse simple JSON strings and skip duplicate-key tracking when
+  `json-to-xml()` retains every member.
+- Reduce navigator copies and temporary strings in `xml-to-json()`. See the
+  [measurements](docs/performance.md) for large and small inputs.
+
 ## [1.3.17](https://github.com/skuirrels/Xsl3/releases/tag/v1.3.17) — 2026-12-26
 
 - Reduce array copying while loading XML into the compact tree. Full input trees

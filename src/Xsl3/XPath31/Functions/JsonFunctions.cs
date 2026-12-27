@@ -8,6 +8,7 @@ using System.Runtime.ExceptionServices;
 using System.Text;
 using System.Xml;
 using System.Xml.XPath;
+using Xsl3.Tree;
 using Xsl3.Xdm;
 
 namespace Xsl3.XPath31.Functions
@@ -285,9 +286,23 @@ namespace Xsl3.XPath31.Functions
 
             private JsonString String()
             {
-                _i++;
-                var value = new StringBuilder();
-                var raw = new StringBuilder();
+                int start = ++_i;
+                // Ordinary keys and strings share one slice for their decoded and escaped forms.
+                while (_i < _s.Length)
+                {
+                    char ch = _s[_i];
+                    if (ch == '"')
+                    {
+                        string text = _s[start.._i];
+                        _i++;
+                        return new JsonString(text, text);
+                    }
+                    if (ch is '\\' or < ' ' or >= '\u007F' and <= '\u009F' or >= '\uFFFE' || char.IsSurrogate(ch))
+                        break;
+                    _i++;
+                }
+                var value = new StringBuilder().Append(_s, start, _i - start);
+                var raw = new StringBuilder().Append(_s, start, _i - start);
                 while (true)
                 {
                     if (_i >= _s.Length)
@@ -305,14 +320,17 @@ namespace Xsl3.XPath31.Functions
                     }
                     if (ch != '\\')
                     {
-                        if (char.IsSurrogate(ch) && !(char.IsHighSurrogate(ch) && _i < _s.Length && char.IsLowSurrogate(_s[_i])))
+                        if (char.IsHighSurrogate(ch) && _i < _s.Length && char.IsLowSurrogate(_s[_i]))
                         {
-                            value.Append(Replacement(ch));
-                            AppendEscaped(raw, ch);
-                            continue;
+                            // Consume both code units together, just as for two consecutive Unicode escapes.
+                            char low = _s[_i++];
+                            value.Append(ch).Append(low);
+                            raw.Append(ch).Append(low);
                         }
-                        value.Append(ch);
-                        AppendEscaped(raw, ch);
+                        else
+                        {
+                            Special(value, raw, ch);
+                        }
                         continue;
                     }
                     if (_i >= _s.Length)
@@ -356,7 +374,7 @@ namespace Xsl3.XPath31.Functions
                 }
             }
 
-            // A character from an escape: it is kept if it is valid XML; otherwise U+FFFD in the value, and the escape
+            // Keep a valid XML character; otherwise use the fallback or U+FFFD in the value, and the escape
             // in the raw form.
             private void Special(StringBuilder value, StringBuilder raw, char ch)
             {
@@ -539,10 +557,10 @@ namespace Xsl3.XPath31.Functions
             {
                 case JsonObject obj:
                 {
-                    var seen = new HashSet<string>(System.StringComparer.Ordinal);
+                    var seen = o.Duplicates == "retain" ? null : new HashSet<string>(System.StringComparer.Ordinal);
                     foreach (var (mk, mraw, member) in obj.Members)
                     {
-                        if (!seen.Add(mk))
+                        if (seen != null && !seen.Add(mk))
                         {
                             if (o.Duplicates == "reject")
                             {
@@ -647,7 +665,7 @@ namespace Xsl3.XPath31.Functions
 
         private static XdmException Invalid(string message) => new("FOJS0006", $"xml-to-json: {message}");
 
-        private static void WriteJson(StringBuilder sb, XPathNavigator e, bool indent, int depth)
+        private static void WriteJson(StringBuilder sb, XPathNavigator e, bool indent, int depth, bool onlyKey = false)
         {
             if (e.NamespaceURI != FnNamespace)
             {
@@ -655,29 +673,32 @@ namespace Xsl3.XPath31.Functions
             }
             // Attributes: key and escaped-key belong to map members, escaped to strings; others must be in a namespace.
             string? escapedAttr = null;
-            XPathNavigator a = e.Clone();
-            if (a.MoveToFirstAttribute())
+            // Restore the element before traversing its children. The caller also uses this
+            // cursor to advance to the next sibling, including on forward-only input.
+            string elementName = e.LocalName;
+            if (!onlyKey && e.MoveToFirstAttribute())
             {
                 do
                 {
-                    if (a.NamespaceURI.Length > 0 && a.NamespaceURI != FnNamespace)
+                    if (e.NamespaceURI.Length > 0 && e.NamespaceURI != FnNamespace)
                     {
                         continue;
                     }
-                    switch (a.LocalName)
+                    switch (e.LocalName)
                     {
-                        case "key" or "escaped-key" when a.NamespaceURI.Length == 0:
+                        case "key" or "escaped-key" when e.NamespaceURI.Length == 0:
                             break;
-                        case "escaped" when a.NamespaceURI.Length == 0 && e.LocalName == "string":
-                            escapedAttr = a.Value;
+                        case "escaped" when e.NamespaceURI.Length == 0 && elementName == "string":
+                            escapedAttr = e.Value;
                             break;
                         default:
-                            throw Invalid($"the attribute {a.Name} isn't allowed on {e.LocalName}");
+                            throw Invalid($"the attribute {e.Name} isn't allowed on {elementName}");
                     }
                 }
-                while (a.MoveToNextAttribute());
+                while (e.MoveToNextAttribute());
+                e.MoveToParent();
             }
-            switch (e.LocalName)
+            switch (elementName)
             {
                 case "map":
                 {
@@ -686,13 +707,21 @@ namespace Xsl3.XPath31.Functions
                     bool first = true;
                     foreach (XPathNavigator child in Children(e))
                     {
-                        string? key = child.GetAttribute("key", "");
-                        if (!child.MoveToAttribute("key", ""))
+                        // Most members carry only a key. In that case a single lookup also
+                        // proves there are no escaped flags or other attributes to validate.
+                        string? key = (child as CompactNavigator)?.SoleAttribute("key", "");
+                        bool keyOnly = key != null;
+                        bool keyEscaped = false;
+                        if (key == null)
                         {
-                            throw Invalid("a member of a map has no key attribute");
+                            if (!child.MoveToAttribute("key", ""))
+                            {
+                                throw Invalid("a member of a map has no key attribute");
+                            }
+                            key = child.Value;
+                            child.MoveToParent();
+                            keyEscaped = Boolean(child.GetAttribute("escaped-key", ""), "escaped-key");
                         }
-                        child.MoveToParent();
-                        bool keyEscaped = Boolean(child.GetAttribute("escaped-key", ""), "escaped-key");
                         string normal = keyEscaped ? Unescape(key) : key;
                         if (!keys.Add(normal))
                         {
@@ -701,9 +730,11 @@ namespace Xsl3.XPath31.Functions
                         if (!first) sb.Append(',');
                         first = false;
                         NewLine(sb, indent, depth + 1);
-                        sb.Append('"').Append(keyEscaped ? Reescape(key) : Escape(key)).Append("\":");
+                        sb.Append('"');
+                        AppendJsonString(sb, key, keyEscaped);
+                        sb.Append("\":");
                         if (indent) sb.Append(' ');
-                        WriteJson(sb, child, indent, depth + 1);
+                        WriteJson(sb, child, indent, depth + 1, keyOnly);
                     }
                     if (!first) NewLine(sb, indent, depth);
                     sb.Append('}');
@@ -732,7 +763,9 @@ namespace Xsl3.XPath31.Functions
                 {
                     string value = ScalarText(e);
                     bool escaped = escapedAttr != null && Boolean(escapedAttr, "escaped");
-                    sb.Append('"').Append(escaped ? Reescape(value) : Escape(value)).Append('"');
+                    sb.Append('"');
+                    AppendJsonString(sb, value, escaped);
+                    sb.Append('"');
                     break;
                 }
                 case "number":
@@ -788,6 +821,7 @@ namespace Xsl3.XPath31.Functions
 
         private static string ScalarText(XPathNavigator e)
         {
+            if (e is CompactNavigator compact && compact.SimpleElementText() is string textOnly) return textOnly;
             string first = "";
             StringBuilder? value = null;
             XPathNavigator c = e.Clone();
@@ -824,7 +858,8 @@ namespace Xsl3.XPath31.Functions
                 switch (c.NodeType)
                 {
                     case XPathNodeType.Element:
-                        yield return c.Clone();
+                        // WriteJson restores the attribute cursor and uses separate cursors for children.
+                        yield return c;
                         break;
                     case XPathNodeType.Text when c.Value.Trim().Length > 0:
                         throw Invalid($"{e.LocalName} can't have text content");
@@ -834,30 +869,13 @@ namespace Xsl3.XPath31.Functions
         }
 
         // A string for JSON output: the quotation mark, backslash, solidus and control characters are escaped.
-        private static string Escape(string s)
+        private static void AppendJsonString(StringBuilder sb, string s, bool escaped)
         {
-            var sb = new StringBuilder(s.Length);
-            foreach (char ch in s)
-            {
-                switch (ch)
-                {
-                    case '"': sb.Append("\\\""); break;
-                    case '/': sb.Append("\\/"); break;
-                    default: AppendEscaped(sb, ch); break;
-                }
-            }
-            return sb.ToString();
-        }
-
-        // An already-escaped string (escaped="true"): its escapes must be valid JSON (FOJS0007); unescaped quotation
-        // marks, solidi and control characters are escaped.
-        private static string Reescape(string s)
-        {
-            var sb = new StringBuilder(s.Length);
             for (int i = 0; i < s.Length; i++)
             {
                 char ch = s[i];
-                if (ch == '\\')
+                // In escaped strings preserve valid JSON escapes and reject malformed ones (FOJS0007).
+                if (escaped && ch == '\\')
                 {
                     if (i + 1 >= s.Length)
                     {
@@ -889,7 +907,6 @@ namespace Xsl3.XPath31.Functions
                     default: AppendEscaped(sb, ch); break;
                 }
             }
-            return sb.ToString();
         }
 
         private static string Unescape(string s)
