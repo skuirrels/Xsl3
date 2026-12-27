@@ -30,9 +30,11 @@ public class JsonConversionTests
     public void EscapedStringsRetainBothSpellingAndDecodedDuplicateKeys()
     {
         const string json = """{"a\tb":"line\n\uD83D\uDE00"}""";
-        Assert.Equal("line\n😀", Run("parse-json($s)('a' || codepoints-to-string(9) || 'b')", json));
+        // Check the decoded LF before the text serializer applies platform line endings.
+        const string decoded = "108|105|110|101|10|128512"; // line + LF + U+1F600
+        Assert.Equal(decoded, Run("string-to-codepoints(parse-json($s)('a' || codepoints-to-string(9) || 'b'))", json));
         Assert.Equal(@"line\n😀", Run(@"parse-json($s,map{'escape':true()})('a\tb')", json));
-        Assert.Equal("line\n😀", Run("json-to-xml($s)/*/*", json));
+        Assert.Equal(decoded, Run("string-to-codepoints(json-to-xml($s)/*/*)", json));
         const string duplicate = """{"a\tb":1,"a\u0009b":2}""";
         Assert.Equal("FOJS0003", Assert.Throws<XdmException>(() =>
             Run("json-to-xml($s,map{'escape':true(),'duplicates':'reject'})", duplicate)).Code);
