@@ -504,7 +504,10 @@ namespace Xsl3.Tree
             int[] expanded = d._expanded;
             for (int c = first; c < end; c = d.EndAt(c))
             {
-                if (d.Kind(c) == (int)XPathNodeType.Element && expanded[d.NameAt(c)] == target)
+                // As in MoveToFollowing, only a matching name needs a kind
+                // check (a processing instruction can share an element name).
+                int name = d.NameAt(c);
+                if (name >= 0 && expanded[name] == target && d.Kind(c) == (int)XPathNodeType.Element)
                 {
                     _node = c;
                     return true;
