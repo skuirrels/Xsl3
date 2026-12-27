@@ -56,7 +56,7 @@ namespace Xsl3.Runtime
             if (!composite && collation == Collation.CodepointUri && values.Count == 1
                 && values[0] is XPathNavigator node && Schema.SchemaTypes.TypeOf(node) == null)
             {
-                return new List<XPathItem>(1) { NodeAtom(node, key: true) };
+                return NodeConversionFor(node, AtomicTypes.String);
             }
 
             var result = new List<XPathItem>(values.Count);

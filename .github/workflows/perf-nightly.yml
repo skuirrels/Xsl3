@@ -1,45 +1,42 @@
-name: Performance (nightly)
-
-# The full benchmark corpus (remaining-scope 1.7): the XSLT 3.0 micro suite at 1 KB, 1 MB and 100 MB, and the rewritten
-# pairs against stock System.Xml.Xsl. Recorded as an artifact; the gate on pull requests is ci.yml's perf job.
-
-on:
-  schedule:
-    - cron: "0 3 * * *"
-  workflow_dispatch:
-
+name: Key join comparison
+on: workflow_dispatch
 permissions:
   contents: read
-
 jobs:
-  benchmarks:
+  compare:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
         with:
           dotnet-version: |
             8.0.x
             10.0.x
-
-      - run: dotnet build bench/Xsl3.Benchmarks -c Release -f net10.0
-
-      - name: Micro suite
+      - name: Build and compare
         run: |
-          mkdir -p artifacts/perf
-          dotnet bench/Xsl3.Benchmarks/bin/Release/net10.0/Xsl3.Benchmarks.dll micro --sizes 1kb,1mb,100mb --json artifacts/perf/micro.json | tee artifacts/perf/micro.txt
-
-      - name: TEI Stylesheets
-        run: |
-          eng/fetch-bench.sh
-          dotnet bench/Xsl3.Benchmarks/bin/Release/net10.0/Xsl3.Benchmarks.dll tei | tee artifacts/perf/tei.txt
-
-      - name: Rewritten pairs
-        run: dotnet bench/Xsl3.Benchmarks/bin/Release/net10.0/Xsl3.Benchmarks.dll pairs | tee artifacts/perf/pairs.txt
-
-      - uses: actions/upload-artifact@v4
+          set -eu
+          mkdir evidence
+          git rev-parse HEAD HEAD:src/Xsl3 v1.3.21^{commit} | tee evidence/source.txt
+          test "$(git rev-parse v1.3.21^{commit})" = 15923184f0c541cac9d65d0540e94d3fbb6ee3ed
+          git worktree add --detach ../baseline v1.3.21
+          dotnet build ../baseline/src/Xsl3 -c Release -f net10.0
+          dotnet build src/Xsl3 -c Release -f net10.0
+          dotnet build eng/KeyJoinProbe/Compare.csproj -c Release -o evidence/old -p:ProbeLibrary="$PWD/../baseline/src/Xsl3/bin/Release/net10.0"
+          cp -a evidence/old evidence/candidate
+          cp src/Xsl3/bin/Release/net10.0/Xsl3.dll evidence/candidate/
+          sha256sum evidence/{old,candidate}/{Xsl3,Compare}.dll | tee evidence/binaries.txt
+          dotnet --info > evidence/runtime.txt
+          python3 eng/KeyJoinProbe/series.py evidence 12 10000:keys:full 22000:keys:full 44000:keys:full 10000:keys:tree 22000:keys:tree 44000:keys:tree 200:keys:full 10000:grouping:full 10000:identity:full 2000:join:full > evidence/data.jsonl
+          python3 eng/KeyJoinProbe/series.py evidence 12 10000:xslt10-identity:full 10000:xslt10-key-join:full >> evidence/data.jsonl
+          python3 eng/KeyJoinProbe/report.py evidence/data.jsonl | tee evidence/results.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: perf-nightly
-          path: artifacts/perf
+          name: key-join-evidence
+          path: |
+            evidence/*.txt
+            evidence/*.jsonl

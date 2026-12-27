@@ -3667,7 +3667,22 @@ namespace Xsl3.Xslt
             {
                 return ReportXPath31Error("XTDE1260", e.Message);
             }
-            QilNode result = _f.DocOrderDistinct(_f.Loop(v, single));
+            QilNode result;
+            if (nameLet == null && single is QilInvoke invoke)
+            {
+                // A single definition yields distinct nodes in document order. Only
+                // multiple encoded values need a union, even for a list-typed use.
+                QilIterator encoded = _f.Let(v.Binding!);
+                v.Binding = encoded;
+                QilNode direct = _f.Invoke(invoke.Function, _f.ActualParameterList(context,
+                    _f.XsltConvert(_f.TypeAssert(encoded, T.Item), T.StringX)));
+                result = _f.Loop(encoded, _f.Conditional(_f.Eq(_f.Length(encoded), _f.Int32(1)),
+                    direct, _f.DocOrderDistinct(_f.Loop(v, single))));
+            }
+            else
+            {
+                result = _f.DocOrderDistinct(_f.Loop(v, single));
+            }
             if (subtree)
             {
                 // key(name, values, $top): the nodes that have $top as an ancestor-or-self.
