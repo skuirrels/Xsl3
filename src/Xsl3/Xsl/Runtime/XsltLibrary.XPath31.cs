@@ -316,18 +316,27 @@ namespace Xsl3.Runtime
             if (left is NodeConversion xValue && right is NodeConversion yValue)
                 return One(Xdm.Arithmetic.Apply((ArithmeticOp)(int)op, xValue.Atom, yValue.Atom, Tz));
 
-            if (left.Count == 1 && right.Count == 1 && left[0] is XPathNavigator l && right[0] is XPathNavigator r && (ArithmeticOp)(int)op != ArithmeticOp.IntegerDivide)
+            if (left.Count == 1 && right.Count == 1)
             {
-                // Xsl3 (P4): two nodes (untyped, so both xs:untypedAtomic, cast to xs:double): double arithmetic.
-                double x = UntypedDouble(l.Value), y = UntypedDouble(r.Value);
-                return One(AtomicValue.OfDouble((ArithmeticOp)(int)op switch
+                // Cast results and numeric literals are already atomized. Avoid
+                // walking both operand lists again for each row of a group.
+                XPathItem first = left[0];
+                if (first is AtomicValue xAtom && right[0] is AtomicValue yAtom)
+                    return One(Xdm.Arithmetic.Apply((ArithmeticOp)(int)op, xAtom, yAtom, Tz));
+
+                if (first is XPathNavigator l && right[0] is XPathNavigator r && (ArithmeticOp)(int)op != ArithmeticOp.IntegerDivide)
                 {
-                    ArithmeticOp.Add => x + y,
-                    ArithmeticOp.Subtract => x - y,
-                    ArithmeticOp.Multiply => x * y,
-                    ArithmeticOp.Divide => x / y,
-                    _ => x % y,
-                }));
+                    // Xsl3 (P4): two nodes (untyped, so both xs:untypedAtomic, cast to xs:double): double arithmetic.
+                    double x = UntypedDouble(l.Value), y = UntypedDouble(r.Value);
+                    return One(AtomicValue.OfDouble((ArithmeticOp)(int)op switch
+                    {
+                        ArithmeticOp.Add => x + y,
+                        ArithmeticOp.Subtract => x - y,
+                        ArithmeticOp.Multiply => x * y,
+                        ArithmeticOp.Divide => x / y,
+                        _ => x % y,
+                    }));
+                }
             }
             AtomicValue? a = Sequences.AtomizeOptional(left, "an arithmetic operand");
             AtomicValue? b = Sequences.AtomizeOptional(right, "an arithmetic operand");
@@ -656,9 +665,7 @@ namespace Xsl3.Runtime
 
         private IList<XPathItem> NodeConversionFor(XPathNavigator node, AtomicType type)
         {
-            // Integer casts alone (e.g. sequential row IDs) do not justify a table.
-            if ((type == AtomicTypes.Integer && _nodeAtoms == null) ||
-                node is not Tree.CompactNavigator compact || compact.Document._pool != null)
+            if (node is not Tree.CompactNavigator compact || compact.Document._pool != null)
                 return One(ConvertNodeValue(node.Value, type));
 
             int index = compact.StoredValueIndex();
@@ -679,9 +686,12 @@ namespace Xsl3.Runtime
 
         private static AtomicValue ConvertNodeValue(string text, AtomicType type) =>
             type == AtomicTypes.String ? AtomicValue.OfString(CodepointKeyString(text)) :
-            type == AtomicTypes.Integer && Lexical.TryParseInteger(text, out BigInteger value)
+            type == AtomicTypes.Integer ? IntegerFromNode(text) : Casting.FromString(text, type);
+
+        private static AtomicValue IntegerFromNode(string text) =>
+            Lexical.TryParseInteger(text, out BigInteger value)
                 ? AtomicValue.OfInteger(value)
-                : Casting.FromString(text, type);
+                : Casting.FromString(text, AtomicTypes.Integer);
 
         public IList<XPathItem> X31Cast(IList<XPathItem> seq, double targetId, bool allowEmpty)
         {
@@ -690,6 +700,10 @@ namespace Xsl3.Runtime
             if (target.Kind == CastKind.Atomic && (target.Type == AtomicTypes.Integer || target.Type == AtomicTypes.Decimal) &&
                 seq.Count == 1 && seq[0] is XPathNavigator node && Xsl3.Schema.SchemaTypes.TypeOf(node) == null)
             {
+                // Integer casts alone (e.g. sequential row IDs) do not justify
+                // probing the tree cache. Reuse it once a key or decimal built it.
+                if (target.Type == AtomicTypes.Integer && _nodeAtoms == null)
+                    return One(IntegerFromNode(node.Value));
                 return NodeConversionFor(node, target.Type);
             }
             AtomicValue? a = Sequences.AtomizeOptional(seq, "the operand of a cast");
