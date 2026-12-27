@@ -27,6 +27,8 @@ namespace System.Xml
         private static readonly PropertyInfo? s_whitespaceHandling = Type.GetType(ImplTypeName)?.GetProperty("WhitespaceHandling", Instance);
         private static readonly PropertyInfo? s_textReaderImpl = typeof(XmlTextReader).GetProperty("Impl", Instance);
 
+        internal static bool IsTextReaderImpl(XmlReader reader) => reader.GetType() == s_implType;
+
         /// <summary>Upstream: <c>(reader as XmlTextReaderImpl)?.GetResolver()</c>.</summary>
         [DynamicDependency("GetResolver", "System.Xml.XmlTextReaderImpl", Asm)]
         public static bool TryGetTextReaderImplResolver(XmlReader reader, out XmlResolver? resolver)
