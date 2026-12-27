@@ -141,13 +141,15 @@ namespace Xsl3.XPath31.Functions
         {
             private readonly string _s;
             private readonly bool _liberal;
+            private readonly bool _keepEscapes;
             private readonly System.Func<string, string>? _fallback;
             private int _i;
 
-            public JsonParser(string s, bool liberal, System.Func<string, string>? fallback = null)
+            public JsonParser(string s, bool liberal, System.Func<string, string>? fallback = null, bool keepEscapes = false)
             {
                 _s = s;
                 _liberal = liberal;
+                _keepEscapes = keepEscapes;
                 _fallback = fallback;
             }
 
@@ -303,7 +305,9 @@ namespace Xsl3.XPath31.Functions
                     _i++;
                 }
                 var value = new StringBuilder().Append(_s, start, _i - start);
-                var raw = new StringBuilder().Append(_s, start, _i - start);
+                // Only escape=true consumes a second representation. Keys still
+                // need their decoded value for duplicate detection.
+                var raw = _keepEscapes ? new StringBuilder().Append(_s, start, _i - start) : null;
                 while (true)
                 {
                     if (_i >= _s.Length)
@@ -313,7 +317,8 @@ namespace Xsl3.XPath31.Functions
                     char ch = _s[_i++];
                     if (ch == '"')
                     {
-                        return new JsonString(value.ToString(), raw.ToString());
+                        string decoded = value.ToString();
+                        return new JsonString(decoded, raw?.ToString() ?? decoded);
                     }
                     if (ch < 0x20 && !_liberal)
                     {
@@ -326,7 +331,7 @@ namespace Xsl3.XPath31.Functions
                             // Consume both code units together, just as for two consecutive Unicode escapes.
                             char low = _s[_i++];
                             value.Append(ch).Append(low);
-                            raw.Append(ch).Append(low);
+                            raw?.Append(ch).Append(low);
                         }
                         else
                         {
@@ -341,9 +346,9 @@ namespace Xsl3.XPath31.Functions
                     char e = _s[_i++];
                     switch (e)
                     {
-                        case '"': value.Append('"'); raw.Append('"'); break;
-                        case '\\': value.Append('\\'); raw.Append("\\\\"); break;
-                        case '/': value.Append('/'); raw.Append('/'); break;
+                        case '"': value.Append('"'); raw?.Append('"'); break;
+                        case '\\': value.Append('\\'); raw?.Append("\\\\"); break;
+                        case '/': value.Append('/'); raw?.Append('/'); break;
                         case 'b': Special(value, raw, '\b'); break;
                         case 'f': Special(value, raw, '\f'); break;
                         case 'n': Special(value, raw, '\n'); break;
@@ -361,7 +366,7 @@ namespace Xsl3.XPath31.Functions
                                 if (low is >= 0xDC00 and <= 0xDFFF)
                                 {
                                     value.Append((char)cp).Append((char)low);
-                                    raw.Append((char)cp).Append((char)low);
+                                    raw?.Append((char)cp).Append((char)low);
                                     break;
                                 }
                                 _i = save;
@@ -377,7 +382,7 @@ namespace Xsl3.XPath31.Functions
 
             // Keep a valid XML character; otherwise use the fallback or U+FFFD in the value, and the escape
             // in the raw form.
-            private void Special(StringBuilder value, StringBuilder raw, char ch)
+            private void Special(StringBuilder value, StringBuilder? raw, char ch)
             {
                 bool valid = ch is '\t' or '\n' or '\r' || ch >= 0x20 && !char.IsSurrogate(ch) && ch is not ('￾' or '￿');
                 if (valid)
@@ -388,7 +393,7 @@ namespace Xsl3.XPath31.Functions
                 {
                     value.Append(Replacement(ch));
                 }
-                AppendEscaped(raw, ch);
+                if (raw != null) AppendEscaped(raw, ch);
             }
 
             // What a character that isn't valid XML becomes: the fallback function's result for its escape, or U+FFFD.
@@ -462,7 +467,7 @@ namespace Xsl3.XPath31.Functions
         private static IList<XPathItem> ParseJson(string text, MapItem? options, FunctionContext c)
         {
             JsonOptions o = Options(options, toXml: false);
-            JsonValue value = new JsonParser(text, o.Liberal, o.FallbackFor(c)).Parse();
+            JsonValue value = new JsonParser(text, o.Liberal, o.FallbackFor(c), o.Escape).Parse();
             return ToXdm(value, o);
         }
 
@@ -516,7 +521,7 @@ namespace Xsl3.XPath31.Functions
             {
                 throw new XdmException("FOJS0004", "json-to-xml: validation needs a schema-aware processor");
             }
-            JsonValue value = new JsonParser(text, o.Liberal, o.FallbackFor(c)).Parse();
+            JsonValue value = new JsonParser(text, o.Liberal, o.FallbackFor(c), o.Escape).Parse();
             // Avoid serializing and reparsing large inputs. Use the default large-object
             // threshold in UTF-16 bytes as a size heuristic. The reader path for smaller
             // inputs preserves warm-up behavior in mixed JSON/XML workloads.
