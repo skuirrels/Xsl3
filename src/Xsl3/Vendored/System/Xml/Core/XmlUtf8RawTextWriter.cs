@@ -1022,6 +1022,23 @@ namespace System.Xml
         {
             Debug.Assert(s != null);
 
+            // Xsl3: most XML names are short ASCII strings that fit in the current
+            // buffer. Leave the logical position unchanged for the general encoder
+            // if any character requires UTF-8 expansion.
+            if (s.Length < 16 && s.Length <= _bufLen - _bufPos)
+            {
+                int pos = _bufPos;
+                foreach (char ch in s)
+                {
+                    if (ch > 0x7f)
+                        goto Encode;
+                    _bufBytes[pos++] = (byte)ch;
+                }
+                _bufPos = pos;
+                return;
+            }
+
+        Encode:
             fixed (char* pSrcBegin = s)
             {
                 RawText(pSrcBegin, pSrcBegin + s.Length);
