@@ -126,7 +126,8 @@ jobs:
   publish-github:
     needs: [build, publish]
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    # Allow the shared 60-minute NuGet wait plus GitHub writes and verification.
+    timeout-minutes: 90
     concurrency:
       # Serialize Latest selection across version tags without replacing queued releases.
       group: github-release

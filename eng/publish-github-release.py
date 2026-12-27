@@ -14,7 +14,7 @@ from zipfile import ZipFile
 
 PACKAGE_IDS = ("Xsl3", "Xsl3.Build", "Xsl3.Cli")
 VERSION_TAG = re.compile(r"v(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?")
-NUGET_VISIBILITY_SECONDS = 18 * 60
+NUGET_VISIBILITY_SECONDS = 60 * 60
 GITHUB_VISIBILITY_SECONDS = 3 * 60
 POLL_SECONDS = 10
 
@@ -38,6 +38,8 @@ def read_public(url, deadline):
 
 def wait_for_visibility(check, description, deadline):
     attempts = 0
+    started = time.monotonic()
+    next_report = started
     last_error = "No check started before the visibility deadline"
     while time.monotonic() < deadline:
         attempts += 1
@@ -56,12 +58,16 @@ def wait_for_visibility(check, description, deadline):
             last_error = "The check completed after the visibility deadline"
             break
 
-        seconds_left = deadline - time.monotonic()
+        now = time.monotonic()
+        seconds_left = deadline - now
         if seconds_left <= 0:
             break
-        if attempts == 1:
-            print(f"Waiting for {description}. Last observation: {last_error}", flush=True)
-        time.sleep(min(POLL_SECONDS, seconds_left))
+        if now >= next_report:
+            print(f"Waiting for {description} (check {attempts}). Last observation: {last_error}", flush=True)
+            next_report = now + 5 * 60
+        # Keep short waits responsive. Only NuGet has a budget longer than five minutes.
+        interval = POLL_SECONDS if now - started < 5 * 60 else 60
+        time.sleep(min(interval, seconds_left))
     raise RuntimeError(f"Timed out verifying {description} after {attempts} checks. Last observation: {last_error}")
 
 

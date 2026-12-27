@@ -912,7 +912,8 @@ in 1.x minor releases.
    protected `nuget` deployment. Once the public NuGet payloads match the tagged build, the workflow creates
    or completes the GitHub draft, verifies its assets and checksums, and publishes it. Stable releases are
    eligible for **Latest**. Put release notes in `docs/releases/<version>.md`. The workflow allows up to
-   18 minutes for NuGet package visibility and three minutes for each GitHub visibility check. If GitHub
+   60 minutes across all three NuGet packages and three minutes for each GitHub visibility check.
+   After five minutes, polling slows to once per minute. The GitHub job has a 90-minute limit. If GitHub
    publication or verification fails after NuGet succeeds, rerun the failed GitHub job using the same tag
    and build artifact. Only the owner approves deployments. [Release workflow](../../.github/workflows/release.yml)
 

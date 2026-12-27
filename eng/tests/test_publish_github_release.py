@@ -314,6 +314,36 @@ class PublicVerificationTests(unittest.TestCase):
             self.assertEqual(240, clock.seconds)
             self.assertEqual(27, read.call_count)
 
+    def test_long_nuget_visibility_delay_recovers_without_continuous_polling(self):
+        clock = FakeClock(self)
+        with TemporaryDirectory() as tmp:
+            packages = Path(tmp)
+            payload = package(b"engine")
+            for name in publisher.PACKAGE_IDS:
+                (packages / f"{name}.1.3.19.nupkg").write_bytes(payload)
+
+            def download(url, deadline):
+                if clock.seconds < 55 * 60:
+                    raise HTTPError(url, 404, "The specified blob does not exist.", {}, None)
+                return payload
+
+            with patch.object(publisher, "read_public", side_effect=download) as read:
+                publisher.verify_nuget(packages, "1.3.19")
+            self.assertEqual(55 * 60, clock.seconds)
+            self.assertEqual(30 + 50 + len(publisher.PACKAGE_IDS), read.call_count)
+
+    def test_persistent_404_stops_at_the_shared_nuget_deadline(self):
+        clock = FakeClock(self)
+        with TemporaryDirectory() as tmp:
+            packages = Path(tmp)
+            (packages / "Xsl3.1.3.19.nupkg").write_bytes(package(b"engine"))
+            with patch.object(publisher, "read_public", side_effect=HTTPError(
+                "https://example.test/package", 404, "Not Found", {}, None
+            )):
+                with self.assertRaisesRegex(RuntimeError, "Xsl3 1.3.19.*HTTP 404 Not Found"):
+                    publisher.verify_nuget(packages, "1.3.19")
+            self.assertEqual(60 * 60, clock.seconds)
+
     def test_nuget_visibility_budget_is_shared_across_packages(self):
         clock = FakeClock(self)
         with TemporaryDirectory() as tmp:
