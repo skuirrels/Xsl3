@@ -303,8 +303,19 @@ namespace Xsl3.Runtime
 
         // ------------------------------------------------------------ arithmetic and strings
 
+        // An arithmetic expression produces only atomic values, including
+        // durations. Keep fn:sum's validation, promotion, overflow and empty zero.
+        public XPathItem X31SumArithmetic(IList<XPathItem> values, double sc)
+        {
+            XmlQueryRuntime.CheckCancellation();
+            return values.Count == 0 ? AtomicValue.OfInteger(0) : Aggregates.Sum(values, null, X31ContextFor(sc));
+        }
+
         public IList<XPathItem> X31Arithmetic(IList<XPathItem> left, IList<XPathItem> right, double op)
         {
+            if (left is NodeConversion xValue && right is NodeConversion yValue)
+                return One(Xdm.Arithmetic.Apply((ArithmeticOp)(int)op, xValue.Atom, yValue.Atom, Tz));
+
             if (left.Count == 1 && right.Count == 1 && left[0] is XPathNavigator l && right[0] is XPathNavigator r && (ArithmeticOp)(int)op != ArithmeticOp.IntegerDivide)
             {
                 // Xsl3 (P4): two nodes (untyped, so both xs:untypedAtomic, cast to xs:double): double arithmetic.
@@ -631,7 +642,7 @@ namespace Xsl3.Runtime
         // because multiple variables may refer to it after a cache hit.
         private sealed class NodeConversion(AtomicValue atom) : ListBase<XPathItem>
         {
-            internal AtomicType Type => atom.Type;
+            internal AtomicValue Atom => atom;
             public override int Count => 1;
             public override XPathItem this[int index]
             {
@@ -661,7 +672,7 @@ namespace Xsl3.Runtime
             var atoms = _nodeAtoms ??= new (string, NodeConversion)[2048];
             ref var slot = ref atoms[index & (atoms.Length - 1)];
             // Value indexes can collide across documents and across conversions.
-            if (!ReferenceEquals(slot.Source, text) || slot.Value.Type != type)
+            if (!ReferenceEquals(slot.Source, text) || slot.Value.Atom.Type != type)
                 slot = (text, new NodeConversion(ConvertNodeValue(text, type)));
             return slot.Value;
         }

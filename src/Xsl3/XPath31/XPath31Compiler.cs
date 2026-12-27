@@ -1267,6 +1267,8 @@ namespace Xsl3.XPath31
                     case ("avg" or "min" or "max", 1) when _sc.ForwardOnly && UntypedNumericNodes(built[0])
                         && (name.LocalName == "avg" || _sc.DefaultCollation == Functions.Collation.CodepointUri):
                         return ForwardUntypedAggregate(name.LocalName, built[0]);
+                    case ("sum", 1) when !_sc.ForwardOnly && ArithmeticItems(built[0]):
+                        return Call(nameof(XsltLibrary.X31SumArithmetic), T.Item, built[0], StaticId());
                     case ("sum", 1) when UntypedNumericNodes(built[0]):
                     {
                         // Untyped nodes have one untypedAtomic value each, converted to double by sum.
@@ -1286,6 +1288,12 @@ namespace Xsl3.XPath31
                 return TypedCall(name.LocalName, built) ?? CallLibrary(call, name, built.Select(Items).ToList());
             }
             return CallLibrary(call, name, args.Select(a => Items(Build(a))).ToList());
+        }
+
+        private static bool ArithmeticItems(QilNode value)
+        {
+            while (value is QilLoop { NodeType: QilNodeType.Loop } loop) value = loop.Body;
+            return value is QilInvokeEarlyBound call && call.ClrMethod == s_methods[nameof(XsltLibrary.X31Arithmetic)];
         }
 
         private bool UntypedNumericNodes(QilNode nodes) => _sc.Schemas == null && nodes.XmlType!.IsSubtypeOf(T.NodeNotRtfS)
