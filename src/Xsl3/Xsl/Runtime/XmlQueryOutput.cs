@@ -669,7 +669,7 @@ namespace Xsl3.Runtime
             }
             // Passed to a tree being built, directly or through the events of a temporary tree (replayed into one).
             XmlRawWriter? target = Writer is XmlAttributeCache cache ? cache.Wrapped : Writer;
-            if (_xstate != XmlState.EnumAttrs || _depth == 0 || _documentContent is { Count: > 0 } content && content.Peek() == _depth)
+            if (_xstate != XmlState.EnumAttrs || _depth == 0 || AtDocumentContent)
             {
                 return true; // not on an element
             }
@@ -1244,7 +1244,7 @@ namespace Xsl3.Runtime
             // attribute already inside a start tag, the cache can record it directly.
             // Keep document-content checks and namespace fixup on the general path.
             if (type == XPathNodeType.Attribute && _xstate == XmlState.EnumAttrs &&
-                Writer is XmlAttributeCache cache && _documentContent == null && _noInheritAt == null &&
+                Writer is XmlAttributeCache cache && !AtDocumentContent && _noInheritAt == null &&
                 navigator.Prefix.Length == 0 && navigator.NamespaceURI.Length == 0)
             {
                 cache.WriteStartAttribute(string.Empty, navigator.LocalName, string.Empty);
@@ -1295,6 +1295,10 @@ namespace Xsl3.Runtime
 
         // Xsl3: the depths at which a document node's content is being copied into an element (2.0+).
         private Stack<int>? _documentContent;
+
+        // A copied document rejects attributes directly in its content.
+        // Elements opened inside that document can still receive attributes.
+        private bool AtDocumentContent => _documentContent is { Count: > 0 } content && content.Peek() == _depth;
 
 
         //-----------------------------------------------
@@ -1761,7 +1765,7 @@ namespace Xsl3.Runtime
 
                 case XmlState.EnumAttrs:
                     // Already in EnumAttrs state
-                    if (_documentContent is { Count: > 0 } content && content.Peek() == _depth)
+                    if (AtDocumentContent)
                     {
                         throw new Xdm.XdmException("XTDE0420", $"The content of a document node can't contain {(rootType == XPathNodeType.Attribute ? "an attribute" : "a namespace")} node");
                     }

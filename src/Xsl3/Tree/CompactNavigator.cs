@@ -300,6 +300,12 @@ namespace Xsl3.Tree
             {
                 return false;
             }
+            // With no declarations or inheritance boundaries, the only
+            // namespace is implicit xml. Avoid walking every ancestor on
+            // each element of a shallow copy.
+            if (scope is XPathNamespaceScope.Local or XPathNamespaceScope.ExcludeXml &&
+                _doc._scopes == null && _doc._noInherit == null)
+                return false;
             var list = _doc.InScopeNamespaces(_node);
             int i = NextNamespace(list, 0, scope);
             if (i == None)
