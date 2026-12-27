@@ -502,16 +502,22 @@ namespace Xsl3.Tree
         {
             CompactDocument d = _doc;
             int[] expanded = d._expanded;
-            for (int c = first; c < end; c = d.EndAt(c))
+            for (int c = first; c < end;)
             {
-                // As in MoveToFollowing, only a matching name needs a kind
-                // check (a processing instruction can share an element name).
                 int name = d.NameAt(c);
-                if (name >= 0 && expanded[name] == target && d.Kind(c) == (int)XPathNodeType.Element)
+                if (name < 0)
+                {
+                    // Unnamed children are text or comments, always leaves.
+                    c++;
+                    continue;
+                }
+                // A processing instruction can share an element name.
+                if (expanded[name] == target && d.Kind(c) == (int)XPathNodeType.Element)
                 {
                     _node = c;
                     return true;
                 }
+                c = d.EndAt(c);
             }
             return false;
         }

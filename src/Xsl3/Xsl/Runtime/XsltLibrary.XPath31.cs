@@ -629,6 +629,16 @@ namespace Xsl3.Runtime
         public IList<XPathItem> X31Cast(IList<XPathItem> seq, double targetId, bool allowEmpty)
         {
             var target = (CastTarget)Constant((int)targetId);
+            // Integer grouping keys often come from one untyped attribute. Its
+            // string value is sufficient, without allocating an intermediate atom.
+            if (target.Kind == CastKind.Atomic && target.Type == AtomicTypes.Integer &&
+                seq.Count == 1 && seq[0] is XPathNavigator node && Xsl3.Schema.SchemaTypes.TypeOf(node) == null)
+            {
+                string text = node.Value;
+                return One(Lexical.TryParseInteger(text, out BigInteger value)
+                    ? AtomicValue.OfInteger(value)
+                    : Casting.FromString(text, AtomicTypes.Integer));
+            }
             AtomicValue? a = Sequences.AtomizeOptional(seq, "the operand of a cast");
             if (a == null)
             {
