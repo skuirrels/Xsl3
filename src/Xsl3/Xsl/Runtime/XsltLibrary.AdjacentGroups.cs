@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.ExceptionServices;
 using System.Xml.XPath;
+using Xsl3.XPath31.Functions;
 using Xsl3.Xdm;
 
 namespace Xsl3.Runtime;
@@ -41,21 +42,29 @@ public sealed partial class XsltLibrary
         {
             XmlQueryRuntime.CheckCancellation();
             var tuple = (GroupTuple)tuples[i];
-            IList<XPathItem>? key = tuple.KeyString == null ? Sequences.Atomize(tuple.Key) : null;
+            IList<XPathItem>? key = tuple.KeyString == null && tuple.KeyValue == null ? Sequences.Atomize(tuple.Key) : null;
             if (!composite && key != null && key.Count != 1)
                 throw new XdmException("XTTE1100", "A group-adjacent key must be a single atomic value");
-            // Untyped node keys are already held as strings. Compare them with the same
-            // collation without filling every tuple's atom cache; frames own their keys.
-            bool equal = current != null && (current.KeyString is string a && tuple.KeyString is string b
-                ? context.DefaultCollation.Compare(a, b) == 0
-                : KeysEqual(AdjacentKey(current), key ?? AdjacentKey(tuple), context));
-            if (!equal)
+            if (current == null || !SameAdjacentKey(current, tuple, key, context))
             {
                 starts.Add(i);
                 current = tuple;
             }
         }
         return new AdjacentGroups(tuples, starts);
+    }
+
+    // Compare scalars without materializing one sequence per member. Two
+    // integers need no numeric promotion. Mixed types still use XPath equality.
+    private static bool SameAdjacentKey(GroupTuple first, GroupTuple next, IList<XPathItem>? key, FunctionContext context)
+    {
+        if (first.KeyString is string a && next.KeyString is string b)
+            return context.DefaultCollation.Compare(a, b) == 0;
+        if (first.KeyValue is AtomicValue x && next.KeyValue is AtomicValue y)
+            return x is IntegerValue i && y is IntegerValue j
+                ? i.Integer == j.Integer
+                : SequenceFunctions.EqualLenient(x, y, context);
+        return KeysEqual(AdjacentKey(first), key ?? AdjacentKey(next), context);
     }
 
     private static IList<XPathItem> AdjacentKey(GroupTuple tuple) => tuple.KeyString is string value
@@ -81,6 +90,7 @@ public sealed partial class XsltLibrary
             int end = groups.Position + 1 == groups.Count ? groups.Tuples.Count : groups.Starts[groups.Position + 1];
             var first = (GroupTuple)groups.Tuples[start];
             var group = new Group(AdjacentKey(first));
+            group.Members.Capacity = end - start;
             for (int i = start; i < end; i++)
             {
                 XmlQueryRuntime.CheckCancellation();

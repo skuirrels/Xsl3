@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## [1.3.20](https://github.com/skuirrels/Xsl3/releases/tag/v1.3.20) — 2026-12-27
+
+- Skip nonmatching subtrees with fewer parent lookups in `CompactDocument`.
+  Compare single atomic `group-adjacent` keys without allocating a sequence
+  for every member. Convert untyped integer keys without a temporary atom.
+- Build XML trees directly for large `json-to-xml()` inputs without a custom
+  fallback. Keep the reader path for smaller inputs and custom fallbacks.
+  Avoid a second string copy when JSON callers do not request escapes.
+- See the [macOS and Linux measurements](docs/performance.md) for the
+  comparison with 1.3.19 and SaxonCS-HE.
+
 ## [1.3.19](https://github.com/skuirrels/Xsl3/releases/tag/v1.3.19) — 2026-12-27
 
 - Visit attributes and children in one pass for `@*|node()`, including

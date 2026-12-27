@@ -4,12 +4,13 @@ An XSLT 3.0, XSLT 2.0 and XPath 3.1 processor for .NET, built on the engine behi
 `System.Xml.Xsl.XslCompiledTransform`: stylesheets are compiled to IL, and XSLT 1.0 stylesheets behave exactly
 as they do with stock .NET.
 
-> **1.3.19 supports .NET 11 applications.** XSLT 1.0 and 2.0 and XPath 3.1 are implemented.
+> **1.3.20 supports .NET 11 applications.** XSLT 1.0 and 2.0 and XPath 3.1 are implemented.
 > Schema awareness remains opt-in through `XsltSettings.SchemaAware`.
 
-Version 1.3.19 speeds up XSLT 1.0 identity transforms on pre-parsed
-`XPathDocument` inputs. It reduces work when visiting attributes and
-writing short ASCII names to UTF-8 output.
+Version 1.3.20 reduces the cost of grouping orders in a pre-parsed
+`CompactDocument`. For large JSON inputs without a custom fallback,
+`json-to-xml()` builds the XML tree directly, avoiding a temporary XML
+string and a second parse.
 
 Set `XsltSettings.StreamedExecution = true` before compiling or loading eligible stylesheet source
 to try forward execution. Set it to `false` to select trees. The default, `null`, uses trees
@@ -21,8 +22,8 @@ The package ships `net8.0` and `net10.0` assets. Apps targeting `net11.0` use th
 If .NET 11 is your only installed runtime, set `DOTNET_ROLL_FORWARD=LatestMajor` when running the CLI
 or building with `Xsl3.Build`.
 
-Keep `Xsl3`, `Xsl3.Build` and `Xsl3.Cli` at version 1.3.19 and regenerate saved stylesheets with
-matching packages. See the [1.3.19 release notes](https://github.com/skuirrels/Xsl3/blob/v1.3.19/docs/releases/1.3.19.md).
+Keep `Xsl3`, `Xsl3.Build` and `Xsl3.Cli` at version 1.3.20 and regenerate saved stylesheets with
+matching packages. See the [1.3.20 release notes](https://github.com/skuirrels/Xsl3/blob/v1.3.20/docs/releases/1.3.20.md).
 
 ## Getting started
 

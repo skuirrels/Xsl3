@@ -223,16 +223,25 @@ namespace Xsl3.Runtime
             public GroupTuple(XPathItem item, string keyString) : base(AtomicTypes.String)
             {
                 Item = item;
-                KeyString = keyString;
+                _scalar = keyString;
+            }
+
+            public GroupTuple(XPathItem item, AtomicValue key) : base(AtomicTypes.String)
+            {
+                Item = item;
+                _scalar = key;
             }
 
             public XPathItem Item { get; }
 
-            public string? KeyString { get; }
+            // Keep one immutable value directly until a group needs its key sequence.
+            private readonly object? _scalar;
+            public string? KeyString => _scalar as string;
+            public AtomicValue? KeyValue => _scalar as AtomicValue;
 
             private IList<XPathItem>? _key;
 
-            public IList<XPathItem> Key => _key ??= new XPathItem[] { AtomicValue.OfUntyped(KeyString!) };
+            public IList<XPathItem> Key => _key ??= new XPathItem[] { KeyValue ?? AtomicValue.OfUntyped(KeyString!) };
 
             public override string Value => Item.Value;
 
@@ -261,13 +270,19 @@ namespace Xsl3.Runtime
 
         // QIL loops reuse one navigator per iterator, and pass single items to IList parameters in a reused list
         // (XmlQueryItemSequence.CreateOrReuse): anything kept must be copied.
-        public XPathItem X31GroupTuple(XPathItem item, IList<XPathItem> key) =>
-            // Xsl3 (P4): one node, the usual key, as its string value; one atomic value straight into its own array.
-            // (Not a typed node, P6: its typed value is the key.)
-            key.Count == 1 && key[0] is XPathNavigator { NodeType: not (XPathNodeType.Namespace or XPathNodeType.ProcessingInstruction or XPathNodeType.Comment) } node && Xsl3.Schema.SchemaTypes.TypeOf(node) == null
-                ? new GroupTuple(item is XPathNavigator n ? n.Clone() : item, node.Value)
-                : new GroupTuple(item is XPathNavigator m ? m.Clone() : item,
-                    key.Count == 1 && key[0] is AtomicValue ? new[] { Sequences.Atomize(key[0]) } : new List<XPathItem>(Sequences.Atomize(key)));
+        public XPathItem X31GroupTuple(XPathItem item, IList<XPathItem> key)
+        {
+            XPathItem member = item is XPathNavigator n ? n.Clone() : item;
+            if (key.Count == 1)
+            {
+                if (key[0] is AtomicValue value)
+                    return new GroupTuple(member, value);
+                if (key[0] is XPathNavigator { NodeType: not (XPathNodeType.Namespace or XPathNodeType.ProcessingInstruction or XPathNodeType.Comment) } node &&
+                    Xsl3.Schema.SchemaTypes.TypeOf(node) == null)
+                    return new GroupTuple(member, node.Value);
+            }
+            return new GroupTuple(member, new List<XPathItem>(Sequences.Atomize(key)));
+        }
 
         /// <summary>
         /// Forms the groups (XSLT 3.0 §14.5): kind 0 group-by, 1 group-adjacent, 2 group-starting-with, 3

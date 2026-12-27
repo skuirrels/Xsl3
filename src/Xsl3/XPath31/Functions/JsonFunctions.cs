@@ -8,6 +8,7 @@ using System.Runtime.ExceptionServices;
 using System.Text;
 using System.Xml;
 using System.Xml.XPath;
+using MS.Internal.Xml.Cache;
 using Xsl3.Tree;
 using Xsl3.Xdm;
 
@@ -140,13 +141,15 @@ namespace Xsl3.XPath31.Functions
         {
             private readonly string _s;
             private readonly bool _liberal;
+            private readonly bool _keepEscapes;
             private readonly System.Func<string, string>? _fallback;
             private int _i;
 
-            public JsonParser(string s, bool liberal, System.Func<string, string>? fallback = null)
+            public JsonParser(string s, bool liberal, System.Func<string, string>? fallback = null, bool keepEscapes = false)
             {
                 _s = s;
                 _liberal = liberal;
+                _keepEscapes = keepEscapes;
                 _fallback = fallback;
             }
 
@@ -302,7 +305,9 @@ namespace Xsl3.XPath31.Functions
                     _i++;
                 }
                 var value = new StringBuilder().Append(_s, start, _i - start);
-                var raw = new StringBuilder().Append(_s, start, _i - start);
+                // Only escape=true consumes a second representation. Keys still
+                // need their decoded value for duplicate detection.
+                var raw = _keepEscapes ? new StringBuilder().Append(_s, start, _i - start) : null;
                 while (true)
                 {
                     if (_i >= _s.Length)
@@ -312,7 +317,8 @@ namespace Xsl3.XPath31.Functions
                     char ch = _s[_i++];
                     if (ch == '"')
                     {
-                        return new JsonString(value.ToString(), raw.ToString());
+                        string decoded = value.ToString();
+                        return new JsonString(decoded, raw?.ToString() ?? decoded);
                     }
                     if (ch < 0x20 && !_liberal)
                     {
@@ -325,7 +331,7 @@ namespace Xsl3.XPath31.Functions
                             // Consume both code units together, just as for two consecutive Unicode escapes.
                             char low = _s[_i++];
                             value.Append(ch).Append(low);
-                            raw.Append(ch).Append(low);
+                            raw?.Append(ch).Append(low);
                         }
                         else
                         {
@@ -340,9 +346,9 @@ namespace Xsl3.XPath31.Functions
                     char e = _s[_i++];
                     switch (e)
                     {
-                        case '"': value.Append('"'); raw.Append('"'); break;
-                        case '\\': value.Append('\\'); raw.Append("\\\\"); break;
-                        case '/': value.Append('/'); raw.Append('/'); break;
+                        case '"': value.Append('"'); raw?.Append('"'); break;
+                        case '\\': value.Append('\\'); raw?.Append("\\\\"); break;
+                        case '/': value.Append('/'); raw?.Append('/'); break;
                         case 'b': Special(value, raw, '\b'); break;
                         case 'f': Special(value, raw, '\f'); break;
                         case 'n': Special(value, raw, '\n'); break;
@@ -360,7 +366,7 @@ namespace Xsl3.XPath31.Functions
                                 if (low is >= 0xDC00 and <= 0xDFFF)
                                 {
                                     value.Append((char)cp).Append((char)low);
-                                    raw.Append((char)cp).Append((char)low);
+                                    raw?.Append((char)cp).Append((char)low);
                                     break;
                                 }
                                 _i = save;
@@ -376,7 +382,7 @@ namespace Xsl3.XPath31.Functions
 
             // Keep a valid XML character; otherwise use the fallback or U+FFFD in the value, and the escape
             // in the raw form.
-            private void Special(StringBuilder value, StringBuilder raw, char ch)
+            private void Special(StringBuilder value, StringBuilder? raw, char ch)
             {
                 bool valid = ch is '\t' or '\n' or '\r' || ch >= 0x20 && !char.IsSurrogate(ch) && ch is not ('￾' or '￿');
                 if (valid)
@@ -387,7 +393,7 @@ namespace Xsl3.XPath31.Functions
                 {
                     value.Append(Replacement(ch));
                 }
-                AppendEscaped(raw, ch);
+                if (raw != null) AppendEscaped(raw, ch);
             }
 
             // What a character that isn't valid XML becomes: the fallback function's result for its escape, or U+FFFD.
@@ -461,7 +467,7 @@ namespace Xsl3.XPath31.Functions
         private static IList<XPathItem> ParseJson(string text, MapItem? options, FunctionContext c)
         {
             JsonOptions o = Options(options, toXml: false);
-            JsonValue value = new JsonParser(text, o.Liberal, o.FallbackFor(c)).Parse();
+            JsonValue value = new JsonParser(text, o.Liberal, o.FallbackFor(c), o.Escape).Parse();
             return ToXdm(value, o);
         }
 
@@ -515,15 +521,33 @@ namespace Xsl3.XPath31.Functions
             {
                 throw new XdmException("FOJS0004", "json-to-xml: validation needs a schema-aware processor");
             }
-            JsonValue value = new JsonParser(text, o.Liberal, o.FallbackFor(c)).Parse();
-            var sb = new StringBuilder();
-            // (Carriage returns as references, so that reading the markup back keeps them.)
-            using (XmlWriter w = XmlWriter.Create(sb, new XmlWriterSettings { OmitXmlDeclaration = true, NewLineHandling = NewLineHandling.Entitize }))
+            JsonValue value = new JsonParser(text, o.Liberal, o.FallbackFor(c), o.Escape).Parse();
+            // Avoid serializing and reparsing large inputs. Use the default large-object
+            // threshold in UTF-16 bytes as a size heuristic. The reader path for smaller
+            // inputs preserves warm-up behavior in mixed JSON/XML workloads.
+            const int LargeInputChars = 85_000 / sizeof(char);
+            string baseUri = c.StaticBaseUri ?? "";
+            InternalXPathDocument doc;
+            // The parser produces XML-safe keys and strings. A custom fallback can
+            // return arbitrary characters, so keep XmlWriter validation in that case.
+            if (text.Length >= LargeInputChars && o.Fallback == null)
             {
-                WriteJsonXml(w, value, null, o, root: true);
+                doc = new InternalXPathDocument();
+                using var writer = new XPathDocumentBuilder(doc, null, baseUri, InternalXPathDocument.LoadFlags.AtomizeNames);
+                WriteJsonXml(new JsonTreeWriter(writer, baseUri), value, null, o, root: true);
             }
-            // The result's base URI is the static base URI (F&O 3.1 §17.5.3).
-            var doc = new InternalXPathDocument(new XmlTextReader(c.StaticBaseUri ?? "", new StringReader(sb.ToString())), XmlSpace.Preserve) { NoDocumentUri = true };
+            else
+            {
+                var sb = new StringBuilder();
+                using (XmlWriter writer = XmlWriter.Create(sb, new XmlWriterSettings { OmitXmlDeclaration = true, NewLineHandling = NewLineHandling.Entitize }))
+                {
+                    WriteJsonXml(new JsonMarkupWriter(writer), value, null, o, root: true);
+                }
+                using var reader = new XmlTextReader(baseUri, new StringReader(sb.ToString()));
+                doc = new InternalXPathDocument(reader, XmlSpace.Preserve);
+            }
+            // The result inherits the static base URI but has no document URI (F&O 3.1 §17.5.3).
+            doc.NoDocumentUri = true;
             if (o.Validate)
             {
                 // Xsl3 (P6): validated against the schema for the XML representation of JSON (F&O 3.1 §17.5.3).
@@ -532,7 +556,49 @@ namespace Xsl3.XPath31.Functions
             return One(doc.CreateNavigator());
         }
 
-        private static void WriteJsonXml(XmlWriter w, JsonValue v, (string Value, string Raw)? key, JsonOptions o, bool root)
+        // Keep the JSON traversal and duplicate rules in one place. Struct writers
+        // let the JIT specialize the calls without checking the target for every node.
+        private interface IJsonXmlWriter
+        {
+            void WriteStartElement(string name, bool root);
+            void WriteAttributeString(string name, string value);
+            void WriteString(string value);
+            void WriteEndElement(bool isString);
+        }
+
+        private readonly struct JsonMarkupWriter(XmlWriter writer) : IJsonXmlWriter
+        {
+            public void WriteStartElement(string name, bool root) => writer.WriteStartElement(name, FnNamespace);
+            public void WriteAttributeString(string name, string value) => writer.WriteAttributeString(name, value);
+            public void WriteString(string value) => writer.WriteString(value);
+            public void WriteEndElement(bool isString) => writer.WriteEndElement();
+        }
+
+        private readonly struct JsonTreeWriter(XPathDocumentBuilder builder, string baseUri) : IJsonXmlWriter
+        {
+            public void WriteStartElement(string name, bool root)
+            {
+                builder.WriteStartElement("", name, FnNamespace, baseUri);
+                if (root) builder.WriteNamespaceDeclaration("", FnNamespace);
+            }
+
+            public void WriteAttributeString(string name, string value) => builder.WriteAttributeString("", name, "", value);
+
+            public void WriteString(string value)
+            {
+                // Preserve the node kind reported by the XML reader.
+                if (value.Length != 0 && XmlCharType.IsOnlyWhitespace(value))
+                    builder.WriteWhitespace(value);
+                else
+                    builder.WriteString(value);
+            }
+
+            // serialize() preserves explicit end tags even for empty JSON strings.
+            public void WriteEndElement(bool isString) => builder.WriteEndElement(allowShortcutTag: !isString);
+        }
+
+        private static void WriteJsonXml<TWriter>(TWriter w, JsonValue v, (string Value, string Raw)? key, JsonOptions o, bool root)
+            where TWriter : struct, IJsonXmlWriter
         {
             string name = v switch
             {
@@ -543,7 +609,7 @@ namespace Xsl3.XPath31.Functions
                 JsonBoolean => "boolean",
                 _ => "null",
             };
-            w.WriteStartElement(name, FnNamespace);
+            w.WriteStartElement(name, root);
             if (key is var (k, raw))
             {
                 string written = o.Escape ? raw : k;
@@ -599,7 +665,7 @@ namespace Xsl3.XPath31.Functions
                     w.WriteString(b.Value ? "true" : "false");
                     break;
             }
-            w.WriteEndElement();
+            w.WriteEndElement(v is JsonString);
         }
 
         // ---------------------------------------------------------------- xml-to-json

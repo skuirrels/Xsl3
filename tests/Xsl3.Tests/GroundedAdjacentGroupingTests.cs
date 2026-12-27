@@ -13,9 +13,9 @@ public class GroundedAdjacentGroupingTests
     private const string Input = "<doc><row id='1' k='a'/><row id='2' k='a'/><row id='3' k='b'/><row id='4' k='b'/><row id='5' k='a'/></doc>";
     private static string Sheet(string body) => "<xsl:stylesheet version='3.0' xmlns:xsl='http://www.w3.org/1999/XSL/Transform' xmlns:xs='http://www.w3.org/2001/XMLSchema' exclude-result-prefixes='xs'><xsl:output omit-xml-declaration='yes'/><xsl:template match='/'>" + body + "</xsl:template></xsl:stylesheet>";
 
-    private static string Run(string sheet, bool debug, bool legacy, Action<string>? message = null, Action<string, string>? trace = null)
+    private static string Run(string sheet, bool debug, bool legacy, Action<string>? message = null, Action<string, string>? trace = null, string source = Input)
     {
-        using var input = XmlReader.Create(new StringReader(Input));
+        using var input = XmlReader.Create(new StringReader(source));
         using var output = new StringWriter();
         var settings = new XsltSettings { StreamedExecution = false, IncludeDebugInformation = debug };
         if (legacy)
@@ -35,6 +35,26 @@ public class GroundedAdjacentGroupingTests
         }
         Assert.NotEqual(ReadState.Closed, input.ReadState);
         return output.ToString();
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void IntegerKeysKeepWhitespaceSignsAndArbitraryPrecision(bool debug, bool legacy)
+    {
+        const string source = "<doc><row id=' -0007 '/><row id='-7'/><row id='+2'/><row id='02'/>" +
+            "<row id='18446744073709551616'/><row id='18446744073709551617'/></doc>";
+        string sheet = Sheet("""
+            <out><xsl:for-each-group select="doc/row" group-adjacent="xs:integer(@id)">
+              <g><xsl:value-of select="current-grouping-key(), count(current-group())"/></g>
+            </xsl:for-each-group></out>
+            """);
+        Assert.Equal("<out><g>-7 2</g><g>2 2</g><g>18446744073709551616 1</g><g>18446744073709551617 1</g></out>",
+            Run(sheet, debug, legacy, source: source));
+        Assert.Contains("FORG0001", Assert.ThrowsAny<Exception>(
+            () => Run(sheet, debug, legacy, source: "<doc><row id='2.5'/></doc>")).Message);
     }
 
     [Theory]
