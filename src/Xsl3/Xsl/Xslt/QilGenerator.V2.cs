@@ -3476,6 +3476,8 @@ namespace Xsl3.Xslt
         // The collation of each key, by name: key values are compared with it.
         private readonly Dictionary<QilName, string> _keyCollations31 = new();
 
+        private readonly HashSet<QilFunction> _namespaceKeys31 = new();
+
         // The keys declared composite="yes": a node's key is its whole sequence of use values (XSLT 3.0 §20.2.1).
         private readonly HashSet<QilName> _compositeKeys31 = new();
 
@@ -3579,6 +3581,7 @@ namespace Xsl3.Xslt
                     func.DebugName = key.GetDebugName();
                     SetLineInfo(func, key.SourceLine);
                     key.Function = func;
+                    if (MayMatchNamespaces(key.Match)) _namespaceKeys31.Add(func);
                     _functions.Add(func);
                     pending.Add((key, context, value));
                 }
@@ -3603,6 +3606,10 @@ namespace Xsl3.Xslt
             _singlFocus.SetFocus(null);
         }
 
+        // Namespace iteration may disagree with ComparePosition (e.g. XmlDocument).
+        // Such indexes need explicit document ordering even for a single value.
+        private static bool MayMatchNamespaces(string? pattern) => pattern?.Contains("namespace") == true;
+
         // xsl:key's match: the nodes of the context node's tree that match the pattern, in document order.
         private QilNode CompileKeyMatch31(string? pattern, QilNode context)
         {
@@ -3613,7 +3620,7 @@ namespace Xsl3.Xslt
             QilNode patterns = CompilePattern31(pattern);
             QilIterator e = _f.For(_f.DescendantOrSelf(_f.Root(context)));
             QilNode candidates = e;
-            if (pattern.Contains("namespace"))
+            if (MayMatchNamespaces(pattern))
             {
                 // A pattern that can match namespace nodes (XSLT 3.0): each element's, then its attributes.
                 QilIterator a = _f.For(_f.Content(e));
@@ -3668,7 +3675,7 @@ namespace Xsl3.Xslt
                 return ReportXPath31Error("XTDE1260", e.Message);
             }
             QilNode result;
-            if (nameLet == null && single is QilInvoke invoke)
+            if (nameLet == null && single is QilInvoke invoke && !_namespaceKeys31.Contains(invoke.Function))
             {
                 // A single definition yields distinct nodes in document order. Only
                 // multiple encoded values need a union, even for a list-typed use.
@@ -3692,7 +3699,9 @@ namespace Xsl3.Xslt
             // The tree searched must be rooted at a document node (XTDE1270).
             result = _f.Conditional(_f.IsType(_f.Root(context), T.Document), result,
                 _f.TypeAssert(X31(nameof(XsltLibrary.X31Raise), T.ItemS, _f.String("XTDE1270"), _f.String("key(): the tree is not rooted at a document node")), T.NodeNotRtfS));
-            return _f.Loop(context, nameLet != null ? _f.Loop(nameLet, result) : result);
+            QilNode lookup = _f.Loop(context, nameLet != null ? _f.Loop(nameLet, result) : result);
+            XPath31Compiler.MarkKeyLookup(lookup);
+            return lookup;
         }
 
         // Whether a key's match or use calls key() with the key's own (lexical) name (error-0640a); by name, once.
