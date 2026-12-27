@@ -478,17 +478,7 @@ namespace Xsl3.Tree
             {
                 return false;
             }
-            CompactDocument d = _doc;
-            int[] expanded = d._expanded;
-            for (int c = _node + 1 < d.EndAt(_node) ? _node + 1 : None; c != None; c = d.Next(c))
-            {
-                if (d.Kind(c) == (int)XPathNodeType.Element && expanded[d.NameAt(c)] == target)
-                {
-                    _node = c;
-                    return true;
-                }
-            }
-            return false;
+            return MoveToNamedElement(_node + 1, _doc.EndAt(_node), target);
         }
 
         public override bool MoveToNext(string localName, string namespaceURI)
@@ -502,15 +492,32 @@ namespace Xsl3.Tree
             {
                 return false;
             }
+            int parent = _doc.ParentAt(_node);
+            return parent != None && MoveToNamedElement(_doc.EndAt(_node), _doc.EndAt(parent), target);
+        }
+
+        // Siblings share an exclusive upper bound. Skip each subtree without
+        // looking up the parent again for every whitespace or nonmatching node.
+        private bool MoveToNamedElement(int first, int end, int target)
+        {
             CompactDocument d = _doc;
             int[] expanded = d._expanded;
-            for (int c = d.Next(_node); c != None; c = d.Next(c))
+            for (int c = first; c < end;)
             {
-                if (d.Kind(c) == (int)XPathNodeType.Element && expanded[d.NameAt(c)] == target)
+                int name = d.NameAt(c);
+                if (name < 0)
+                {
+                    // Unnamed children are text or comments, always leaves.
+                    c++;
+                    continue;
+                }
+                // A processing instruction can share an element name.
+                if (expanded[name] == target && d.Kind(c) == (int)XPathNodeType.Element)
                 {
                     _node = c;
                     return true;
                 }
+                c = d.EndAt(c);
             }
             return false;
         }

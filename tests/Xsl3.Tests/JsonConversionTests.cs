@@ -3,6 +3,8 @@
 using System.IO;
 using System.Security;
 using System.Xml;
+using System.Xml.XPath;
+using Xsl3.XPath31.Functions;
 using Xsl3.Xdm;
 using Xunit;
 
@@ -25,6 +27,20 @@ public class JsonConversionTests
     }
 
     [Fact]
+    public void EscapedStringsRetainBothSpellingAndDecodedDuplicateKeys()
+    {
+        const string json = """{"a\tb":"line\n\uD83D\uDE00"}""";
+        // Check the decoded LF before the text serializer applies platform line endings.
+        const string decoded = "108|105|110|101|10|128512"; // line + LF + U+1F600
+        Assert.Equal(decoded, Run("string-to-codepoints(parse-json($s)('a' || codepoints-to-string(9) || 'b'))", json));
+        Assert.Equal(@"line\n😀", Run(@"parse-json($s,map{'escape':true()})('a\tb')", json));
+        Assert.Equal(decoded, Run("string-to-codepoints(json-to-xml($s)/*/*)", json));
+        const string duplicate = """{"a\tb":1,"a\u0009b":2}""";
+        Assert.Equal("FOJS0003", Assert.Throws<XdmException>(() =>
+            Run("json-to-xml($s,map{'escape':true(),'duplicates':'reject'})", duplicate)).Code);
+    }
+
+    [Fact]
     public void MixedPairSpellingsAreDuplicateKeys()
     {
         const string json = """{"😀":1,"\uD83D\uDE00":2}""";
@@ -42,6 +58,48 @@ public class JsonConversionTests
             Assert.Equal("😀!x!😀", Run($"parse-json($s,{options})", json));
             Assert.Equal("😀!x!😀", Run($"json-to-xml($s,{options})", json));
         }
+    }
+
+    [Theory]
+    [InlineData(@" \t\n\r", XPathNodeType.Whitespace)]
+    [InlineData(@" \t\u00a0", XPathNodeType.Text)]
+    [InlineData(@" \t<>&", XPathNodeType.Text)]
+    public void StringNodeKindMatchesXmlReader(string encoded, XPathNodeType expected)
+    {
+        var context = new FunctionContext(0, (_, _) => 0);
+        var convert = FunctionLibrary.Find(QName.Ns.Fn, "json-to-xml", 1)!;
+        foreach (int padding in new[] { 0, 50000 })
+        {
+            var value = AtomicValue.OfString(new string(' ', padding) + "\"" + encoded + "\"");
+            var node = Assert.IsAssignableFrom<XPathNavigator>(Assert.Single(convert.Invoke(context, [Sequences.One(value)])));
+            Assert.True(node.MoveToFirstChild());
+            Assert.True(node.MoveToFirstChild());
+            Assert.Equal(expected, node.NodeType);
+        }
+    }
+
+    [Fact]
+    public void SmallAndLargeTreesPreserveSerializationTypesAndUris()
+    {
+        const string json = """{"k\t\n\r":[""," \n\t","\r\n","<&","a😀b",null,{},[],false,-2.50e3]}""";
+        foreach (string options in new[] { "", ",map{'escape':true()}", ",map{'validate':true()}" })
+        {
+            string expression = "json-to-xml($s" + options + ") ! (serialize(.), base-uri(.), base-uri(/*/*/*[1]), " +
+                "empty(document-uri(.)), namespace-uri-for-prefix('', /*/*/*[1]), xml-to-json(.))";
+            string expected = Run(expression, json, schema: true);
+            // JSON whitespace changes the input size without changing the value.
+            foreach (int size in new[] { 42499, 42500, 100000 })
+                Assert.Equal(expected, Run(expression, json.PadRight(size), schema: true));
+        }
+    }
+
+    [Fact]
+    public void LargeTreeRetainsDuplicateAndFallbackPolicies()
+    {
+        string json = """{"a":"\u0001","a":"x"}""".PadRight(50000);
+        Assert.Equal("FOJS0003", Assert.Throws<XdmException>(() => Run("json-to-xml($s,map{'duplicates':'reject'})", json)).Code);
+        Assert.Equal("!", Run("json-to-xml($s,map{'duplicates':'use-first','fallback':function($c){'!'}})", json));
+        Assert.Equal("2", Run("count(json-to-xml($s)/*/*)", json));
     }
 
     [Fact]

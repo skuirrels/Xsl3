@@ -37,6 +37,29 @@ public class CompactTreeTests
         <!-- after -->
         """;
 
+    [Fact]
+    public void NamedMovesSkipDescendantsAndStopAtParentAcrossPages()
+    {
+        var xml = new StringBuilder("<r xmlns:p='urn:p'><a> <x><p:t/></x><t/><p:t id='1'/>");
+        for (int i = 0; i < 33000; i++) xml.Append("<skip><p:t/></skip>");
+        xml.Append("<!-- gap --><?t skip?><t id='plain'/><p:t id='2'/><x><p:t/></x></a><p:t/></r>");
+        using var reader = XmlReader.Create(new StringReader(xml.ToString()));
+        var nav = CompactDocument.Load(reader, XmlSpace.Preserve).CreateNavigator();
+        Assert.True(nav.MoveToChild("r", ""));
+        Assert.True(nav.MoveToChild("a", ""));
+        Assert.True(nav.MoveToChild("t", "urn:p"));
+        Assert.Equal("1", nav.GetAttribute("id", ""));
+        var plain = nav.Clone();
+        Assert.True(plain.MoveToNext("t", ""));
+        Assert.Equal("plain", plain.GetAttribute("id", ""));
+        Assert.True(nav.MoveToNext("t", "urn:p"));
+        Assert.Equal("2", nav.GetAttribute("id", ""));
+        var position = nav.Clone();
+        Assert.False(nav.MoveToNext("t", "urn:p"));
+        Assert.False(nav.MoveToChild("t", "urn:p"));
+        Assert.True(nav.IsSamePosition(position));
+    }
+
     public static IEnumerable<object[]> Documents()
     {
         yield return new object[] { Mixed, XmlSpace.Default };

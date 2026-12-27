@@ -38,6 +38,24 @@ public class AdjacentGroupRuntimeTests
     }
 
     [Fact]
+    public void MixedNodeAndAtomicKeysPreserveFirstKeyType()
+    {
+        var library = Library();
+        var key = AtomicValue.OfString("a");
+        var atomic = library.X31GroupTuple(key, Sequences.One(key));
+        foreach (bool nodeFirst in new[] { true, false })
+        {
+            XPathItem[] tuples = nodeFirst ? [Tuple("a"), atomic] : [atomic, Tuple("a")];
+            var state = library.X31AdjacentGroupsNew(tuples, "", false);
+            var group = Assert.Single(library.X31AdjacentGroupNext(state));
+            Assert.Equal(2, library.X31GroupMembers(group).Count);
+            var first = Assert.IsAssignableFrom<AtomicValue>(Assert.Single(library.X31GroupKey(group)));
+            Assert.Same(nodeFirst ? AtomicTypes.UntypedAtomic : AtomicTypes.String, first.Type);
+            Assert.Empty(library.X31AdjacentGroupNext(state));
+        }
+    }
+
+    [Fact]
     public void CompletedCursorAndRetainedFrameReleasePopulationMetadata()
     {
         var (library, state, frame, first, second) = Completed();
@@ -93,6 +111,9 @@ public class AdjacentGroupRuntimeTests
             new XPathItem[] { AtomicValue.OfDouble(0.1) },
             new XPathItem[] { AtomicValue.OfInteger(1) },
             new XPathItem[] { AtomicValue.OfDouble(1) },
+            new XPathItem[] { new IntegerValue(AtomicTypes.Integer, System.Numerics.BigInteger.One << 128) },
+            new XPathItem[] { new IntegerValue(AtomicTypes.Integer, System.Numerics.BigInteger.One << 128) },
+            new XPathItem[] { new IntegerValue(AtomicTypes.Integer, (System.Numerics.BigInteger.One << 128) + 1) },
             new XPathItem[] { new FloatValue(float.NaN) },
             new XPathItem[] { AtomicValue.OfDouble(double.NaN) }
         };
@@ -106,7 +127,19 @@ public class AdjacentGroupRuntimeTests
         var library = Library();
         XPathItem[] tuples = keys.Select((key, index) => (XPathItem)new XsltLibrary.GroupTuple(AtomicValue.OfInteger(index), key)).ToArray();
         var expected = library.X31Groups(tuples, 1, "", composite);
-        var state = library.X31AdjacentGroupsNew(tuples, "", composite);
+        // Exercise the same reusable singleton buffer as generated code. Keep the
+        // materialized reference above independent of the scalar tuple representation.
+        XPathItem[] singleton = new XPathItem[1];
+        var population = keys.Select((key, index) =>
+        {
+            if (key.Count == 1)
+            {
+                singleton[0] = key[0];
+                key = singleton;
+            }
+            return library.X31GroupTuple(((XsltLibrary.GroupTuple)tuples[index]).Item, key);
+        }).ToArray();
+        var state = library.X31AdjacentGroupsNew(population, "", composite);
         Assert.Equal(expected.Count, library.X31AdjacentGroupCount(state));
         foreach (XPathItem group in expected)
         {

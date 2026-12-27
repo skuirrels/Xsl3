@@ -1,5 +1,96 @@
 # Performance
 
+## Grouping and JSON conversion in 1.3.20
+
+The [grouping stylesheet](../bench/corpus/xslt30/micro/grouping.xsl) groups
+orders by customer, sorts the groups, sums totals and finds the maximum
+total in each adjacent block of numeric IDs. Named steps on a compact tree
+now reuse the parent boundary and skip unnamed leaves. Casting an untyped
+attribute to `xs:integer` avoids an intermediate atomic value. Adjacent
+groups compare single atomic keys directly, preserving the first key's type.
+
+For `json-to-xml()`, constructing a tree from parser events avoids an
+intermediate XML string and a second parse. The direct path starts at
+42,500 UTF-16 code units, using the default large-object threshold as a
+size heuristic. With a custom fallback, the XML writer still checks user
+output. Both paths keep the same rules for duplicate keys, validation,
+whitespace and empty strings. The parser only builds a second spelling of
+escaped strings when callers request it.
+
+### Complete transforms
+
+Times are median milliseconds per call including output serialization.
+Lower is better. The change column compares 1.3.20 with 1.3.19. A tie means
+the two fastest medians are within 5%. Each case uses 10,000 records unless
+marked otherwise. Stock .NET supports XSLT 1.0 and cannot run these XSLT
+3.0 stylesheets.
+
+| Host | Workload | SaxonCS-HE ms | 1.3.19 ms | 1.3.20 ms | Change | Winner |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| macOS | Grouping | 5.764 | 6.756 | 5.679 | -15.9% | Tie |
+| Linux | Grouping | 8.717 | 8.801 | 6.956 | -21.0% | 1.3.20 |
+| macOS | JSON → XML | 39.975 | 38.230 | 22.693 | -40.6% | 1.3.20 |
+| Linux | JSON → XML | 75.180 | 45.244 | 25.361 | -43.9% | 1.3.20 |
+| macOS | Grouping with reader | 28.705 | 18.724 | 17.752 | -5.2% | 1.3.20 |
+| Linux | Grouping with reader | 55.013 | 23.479 | 22.584 | -3.8% | Tie |
+| macOS | JSON → XML with reader | 39.739 | 37.622 | 23.620 | -37.2% | 1.3.20 |
+| Linux | JSON → XML with reader | 71.410 | 39.434 | 25.834 | -34.5% | 1.3.20 |
+| macOS | Grouping (200) | 0.088 | 0.089 | 0.068 | -23.7% | 1.3.20 |
+| Linux | Grouping (200) | 0.150 | 0.140 | 0.111 | -20.9% | 1.3.20 |
+| macOS | JSON → XML (200) | 0.564 | 0.453 | 0.459 | +1.2% | Tie |
+| Linux | JSON → XML (200) | 1.020 | 0.649 | 0.669 | +3.1% | Tie |
+| macOS | Identity | 25.083 | 9.745 | 9.925 | +1.8% | Tie |
+| Linux | Identity | 44.148 | 16.689 | 16.829 | +0.8% | Tie |
+| macOS | Key join | 20.643 | 14.856 | 14.087 | -5.2% | 1.3.20 |
+| Linux | Key join | 38.998 | 22.056 | 20.617 | -6.5% | 1.3.20 |
+
+At 10,000 records both primary workloads beat 1.3.19 in every round on
+each host. Grouping improved less when XML parsing was included. Managed
+allocations per pre-parsed transform fell from 8.51 to 7.78 MiB for grouping
+and from 35.33 to 19.77 MiB for JSON → XML. These are process-wide cumulative
+allocations per call. Peak memory was outside this comparison.
+
+At 200 records, JSON → XML took 1.2% longer on macOS and 3.1% longer on
+Linux. Although within the tie band, the candidate was slower in all 12
+rounds on both hosts. It allocated 6.8% less. Identity allocated the same
+amount as before and took 0.8–1.9% longer.
+
+The [benchmark harness](https://github.com/skuirrels/Xsl3/tree/15f92c0a535d9b716e608a856490514f564b5983/eng/BatchProbe)
+ran SaxonCS-HE 13.1, 1.3.19 (`b4326b5`) and the 1.3.20 runtime in separate
+.NET 10 processes with default tiering on macOS arm64 and
+[Linux x64](https://github.com/skuirrels/Xsl3/actions/runs/52128151696).
+It compiled each stylesheet once, warmed each process for 1.4 seconds
+per workload and used each of the six engine orders twice. The table gives
+the median of 12 round medians, each covering at least 350 ms and six
+transforms to `Stream.Null`. Separate output captures before and after
+timing matched byte for byte across all engines and hosts.
+
+The default benchmark input was a reusable `CompactDocument` or Saxon
+`XdmNode`. Reader rows include parsing from in-memory XML. JSON entered
+as a string parameter with a dummy XML context document, so JSON parsing
+is always timed. The records include nested arrays, escaped text, Unicode,
+nulls, booleans and numbers. The identity and key-join controls use the
+[XSLT 3.0 micro suite](../bench/corpus/xslt30/micro).
+
+### Small inputs and reverse conversion
+
+An [earlier candidate](https://github.com/skuirrels/Xsl3/actions/runs/52123115047)
+built trees directly at every size. After 451 small JSON → XML calls, the
+next 2,500 XML → JSON calls took 12.5% longer on macOS and 23.9% longer on
+Linux. This is why smaller inputs still use the XML reader.
+
+The [conversion checks](https://github.com/skuirrels/Xsl3/tree/15f92c0a535d9b716e608a856490514f564b5983/eng/ReverseProbe)
+repeated that sequence with four alternating process pairs per host.
+The median time for the 2,500 reverse calls changed from 1.413 to 1.411 s
+on macOS and 1.896 to 1.944 s on Linux. Standalone reverse calls took
+1.6% and 2.5% longer, respectively. Short warm-up windows varied more.
+For example, the median of 101 small JSON → XML calls after 350
+warm-ups took about 9% longer on macOS. The separate large indented
+XML → JSON check rose from 31.35 to 33.04 ms on Linux, with candidate
+process medians ranging from 31.40 to 38.76 ms. On macOS it changed
+from 22.54 to 22.60 ms. All ten conversion workloads matched their
+baseline hashes and passed structural round trips.
+
 ## Pre-parsed identity transforms in 1.3.19
 
 The XSLT 1.0 [identity stylesheet](../bench/corpus/xslt10/identity.xsl) copies
