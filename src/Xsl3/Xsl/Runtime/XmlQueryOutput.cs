@@ -266,8 +266,9 @@ namespace Xsl3.Runtime
             // Call XmlRawWriter.WriteStartElement
             WriteStartElementUnchecked(prefix, localName, ns);
 
-            // Ensure that element's namespace declaration is declared
-            WriteNamespaceDeclarationUnchecked(prefix, ns);
+            // Without a namespace manager the empty default binding is already in scope.
+            if (_nsmgr != null || ns.Length != 0 || prefix.Length != 0)
+                WriteNamespaceDeclarationUnchecked(prefix, ns);
 
             // Cache attributes in order to detect duplicates
             if (cacheAttributes || _cntNmsp != 0)
@@ -1220,7 +1221,8 @@ namespace Xsl3.Runtime
         public bool StartCopy(XPathNavigator navigator)
         {
             // StartDocument is a no-op
-            if (navigator.NodeType == XPathNodeType.Root)
+            XPathNodeType type = navigator.NodeType;
+            if (type == XPathNodeType.Root)
             {
                 // Xsl3: in a sequence being constructed (XSLT 2.0+), xsl:copy of a document node makes a new one.
                 bool newRoot = _depth == 0 && _xstate == XmlState.WithinSequence && _seqwrt is XmlCachedSequenceWriter;
@@ -1238,7 +1240,19 @@ namespace Xsl3.Runtime
                 return true;
             }
 
-            if (StartCopy(navigator, true))
+            // A shallow copy supplies the whole attribute at once. For an unqualified
+            // attribute already inside a start tag, the cache can record it directly.
+            // Keep document-content checks and namespace fixup on the general path.
+            if (type == XPathNodeType.Attribute && _xstate == XmlState.EnumAttrs &&
+                Writer is XmlAttributeCache cache && _documentContent == null && _noInheritAt == null &&
+                navigator.Prefix.Length == 0 && navigator.NamespaceURI.Length == 0)
+            {
+                cache.WriteStartAttribute(string.Empty, navigator.LocalName, string.Empty);
+                cache.WriteString(navigator.Value);
+                return false;
+            }
+
+            if (StartCopy(navigator, true, type))
             {
                 Debug.Assert(navigator.NodeType == XPathNodeType.Element, "StartCopy should return true only for Element nodes.");
 
@@ -1402,7 +1416,7 @@ namespace Xsl3.Runtime
 
             while (true)
             {
-                if (StartCopy(navigator, _depth == depthStart))
+                if (StartCopy(navigator, _depth == depthStart, navigator.NodeType))
                 {
                     nodeType = navigator.NodeType;
                     Debug.Assert(nodeType == XPathNodeType.Element, "StartCopy should return true only for Element nodes.");
@@ -1422,7 +1436,7 @@ namespace Xsl3.Runtime
                         do
                         {
                             CopyAttributeAnnotation(navigator, typedCopy);
-                            StartCopy(navigator, false);
+                            StartCopy(navigator, false, navigator.NodeType);
                         }
                         while (navigator.MoveToNextAttribute());
                         navigator.MoveToParent();
@@ -1522,11 +1536,11 @@ namespace Xsl3.Runtime
         /// Begin shallow copy of the navigator's current node to output.  Returns true if EndCopy
         /// should be called to complete the copy operation.
         /// </summary>
-        private bool StartCopy(XPathNavigator navigator, bool callChk)
+        private bool StartCopy(XPathNavigator navigator, bool callChk, XPathNodeType type)
         {
             bool mayHaveChildren = false;
 
-            switch (navigator.NodeType)
+            switch (type)
             {
                 case XPathNodeType.Element:
                     // If checks need to be made, call XmlQueryOutput.WriteStartElement
@@ -1669,7 +1683,7 @@ namespace Xsl3.Runtime
             Debug.Assert(navigator.NodeType == XPathNodeType.Element, "Only elements have namespaces to copy");
 
             // Default namespace undeclaration isn't included in navigator's namespace list, so add it now
-            if (navigator.NamespaceURI.Length == 0)
+            if (_nsmgr != null && navigator.NamespaceURI.Length == 0)
             {
                 Debug.Assert(navigator.LocalName.Length != 0, "xmlns:foo='' isn't allowed");
                 WriteNamespaceDeclarationUnchecked(string.Empty, string.Empty);

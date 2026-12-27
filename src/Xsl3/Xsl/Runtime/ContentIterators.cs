@@ -245,29 +245,44 @@ namespace Xsl3.Runtime
     public struct AttributeContentIterator
     {
         private XPathNavigator _navCurrent;
-        private bool _needFirst;
+        private enum State : byte { First, Attributes, Children, Done }
+        private State _state;
 
-        /// <summary>
-        /// Initialize the AttributeContentIterator.
-        /// </summary>
         public void Create(XPathNavigator context)
         {
             _navCurrent = XmlQueryRuntime.SyncToNavigator(_navCurrent, context);
-            _needFirst = true;
+            _state = State.First;
         }
 
-        /// <summary>
-        /// Position the iterator on the next child content node with a matching node kind.  Return true if such a child
-        /// exists and set Current property.  Otherwise, return false (Current property is undefined).
-        /// </summary>
         public bool MoveNext()
         {
-            if (_needFirst)
+            // Unlike the general navigator filter we own the cursor. Once the last
+            // attribute is consumed we need not walk back to it on a childless element.
+            switch (_state)
             {
-                _needFirst = !XmlNavNeverFilter.MoveToFirstAttributeContent(_navCurrent);
-                return !_needFirst;
+                case State.First:
+                    if (_navCurrent.MoveToFirstAttribute())
+                    {
+                        _state = State.Attributes;
+                        return true;
+                    }
+                    break;
+                case State.Attributes:
+                    if (_navCurrent.MoveToNextAttribute())
+                        return true;
+                    _navCurrent.MoveToParent();
+                    break;
+                case State.Children:
+                    if (_navCurrent.MoveToNext())
+                        return true;
+                    _state = State.Done;
+                    return false;
+                default:
+                    return false;
             }
-            return XmlNavNeverFilter.MoveToNextAttributeContent(_navCurrent);
+
+            _state = _navCurrent.MoveToFirstChild() ? State.Children : State.Done;
+            return _state == State.Children;
         }
 
         /// <summary>
