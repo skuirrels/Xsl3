@@ -4,6 +4,7 @@ using System.IO;
 using System.Text;
 using System.Xml;
 using System.Xml.Schema;
+using Xsl3.Tree;
 using Xunit;
 
 namespace Xsl3.Tests;
@@ -50,17 +51,20 @@ public sealed class KeyEncodingTests
 
         // The secondary documents each start value numbering from zero.
         // Alternating them must never reuse an atom for a different string.
+        var arguments = new XsltArgumentList();
+        arguments.AddParam("a", "", CompactDocument.Load(new StringReader("<q>k0</q>")).CreateNavigator());
+        arguments.AddParam("b", "", CompactDocument.Load(new StringReader("<q>k1</q>")).CreateNavigator());
         string result = Run("""
+            <xsl:param name="a"/>
+            <xsl:param name="b"/>
             <xsl:key name="by-id" match="row" use="@id"/>
             <xsl:template match="/doc">
-              <xsl:variable name="a" select="parse-xml('&lt;q&gt;k0&lt;/q&gt;')"/>
-              <xsl:variable name="b" select="parse-xml('&lt;q&gt;k1&lt;/q&gt;')"/>
               <xsl:value-of select="count(row[key('by-id', key) is .])"/>
               <xsl:text>|</xsl:text>
               <xsl:value-of select="key('by-id', $a/q)/@id, key('by-id', $b/q)/@id,
                 key('by-id', $a/q/text())/@id, key('by-id', row[last()]/key)/@id"/>
             </xsl:template>
-            """, input);
+            """, input, arguments: arguments);
         Assert.Equal(System.FormattableString.Invariant($"{count + 1}|k0 k1 k0 ab"), result);
     }
 
@@ -127,7 +131,7 @@ public sealed class KeyEncodingTests
             """, input, schemaAware: true));
     }
 
-    private static string Run(string body, XmlReader input, bool schemaAware = false)
+    private static string Run(string body, XmlReader input, bool schemaAware = false, XsltArgumentList? arguments = null)
     {
         using var stylesheet = XmlReader.Create(new StringReader($$"""
             <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
@@ -138,7 +142,7 @@ public sealed class KeyEncodingTests
         var transform = new XslCompiledTransform();
         transform.Load(stylesheet, new XsltSettings { StreamedExecution = false, SchemaAware = schemaAware }, null);
         using var output = new StringWriter();
-        transform.Transform(input, null, output);
+        transform.Transform(input, arguments, output);
         return output.ToString();
     }
 }
