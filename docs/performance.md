@@ -1,5 +1,123 @@
 # Performance
 
+## XML loading and tree construction in 1.3.21
+
+These measurements cover the public `XslCompiledTransform.Transform`
+reader overload with in-memory XML, including parsing, tree construction,
+execution and serialization. The XSLT 3.0 workloads use the
+[order corpus](../bench/corpus/xslt30/micro) with 10,000 orders unless
+specified. Identity is a shallow copy with a rule to count tokens in tags.
+Key join builds indexes on product and customer values. Stock .NET runs
+only the separate XSLT 1.0 controls below.
+
+### Complete transforms
+
+Times are milliseconds per transform. Change is relative to 1.3.20.
+Lower is better. A tie means the two lowest medians are within 5%.
+
+| Host | Workload | SaxonCS-HE ms | 1.3.20 ms | 1.3.21 ms | Change | Winner |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| macOS | Grouping | 27.461 | 18.442 | 14.621 | -20.7% | 1.3.21 |
+| Linux | Grouping | 42.719 | 28.999 | 21.196 | -26.9% | 1.3.21 |
+| macOS | Identity | 46.955 | 22.115 | 18.465 | -16.5% | 1.3.21 |
+| Linux | Identity | 79.665 | 33.402 | 28.409 | -14.9% | 1.3.21 |
+| macOS | Key join | 49.260 | 28.210 | 22.905 | -18.8% | 1.3.21 |
+| Linux | Key join | 84.462 | 42.054 | 34.102 | -18.9% | 1.3.21 |
+
+### Managed allocations
+
+MiB per call measures cumulative managed allocation across the process.
+The comparison excludes peak working set, retained pool capacity and
+first-use costs. The winner here is the lowest allocation.
+
+| Host | Workload | SaxonCS-HE MiB | 1.3.20 MiB | 1.3.21 MiB | Change | Winner |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| macOS | Grouping | 50.371 | 18.167 | 11.578 | -36.3% | 1.3.21 |
+| Linux | Grouping | 50.370 | 18.167 | 11.578 | -36.3% | 1.3.21 |
+| macOS | Identity | 95.313 | 19.986 | 13.083 | -34.5% | 1.3.21 |
+| Linux | Identity | 95.312 | 19.985 | 13.083 | -34.5% | 1.3.21 |
+| macOS | Key join | 109.217 | 30.512 | 19.278 | -36.8% | 1.3.21 |
+| Linux | Key join | 109.215 | 30.510 | 19.278 | -36.8% | 1.3.21 |
+
+A separate `CompactDocument.Load` measurement used the same XML with
+whitespace preserved and checked the node count on every load. The median fell
+from 10.846 to 7.757 ms on macOS and from 14.425 to 10.648 ms on Linux.
+Both hosts allocated 4.56 MiB per load, down from 10.39 MiB. The loader
+rents temporary columns during growth and gives the finished tree its
+own storage. Navigators now share a document name index. Repeated short
+untyped values can reuse codepoint keys or decimal conversions in a
+bounded per-transform table.
+
+### Controls
+
+| Host | Workload | SaxonCS-HE ms | 1.3.20 ms | 1.3.21 ms | Change | Winner |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| macOS | Grouping (200) | 0.564 | 0.346 | 0.316 | -8.7% | 1.3.21 |
+| Linux | Grouping (200) | 0.898 | 0.467 | 0.427 | -8.5% | 1.3.21 |
+| macOS | Identity (200) | 1.250 | 0.564 | 0.516 | -8.6% | 1.3.21 |
+| Linux | Identity (200) | 2.101 | 0.817 | 0.750 | -8.1% | 1.3.21 |
+| macOS | Key join (200) | 0.992 | 0.549 | 0.524 | -4.5% | Tie |
+| Linux | Key join (200) | 1.749 | 0.856 | 0.802 | -6.3% | 1.3.21 |
+| macOS | Grouping (pre-parsed) | 5.693 | 5.872 | 5.928 | +1.0% | Tie |
+| Linux | Grouping (pre-parsed) | 7.709 | 9.127 | 7.606 | -16.7% | Tie |
+| macOS | Identity (pre-parsed) | 24.776 | 9.548 | 9.043 | -5.3% | 1.3.21 |
+| Linux | Identity (pre-parsed) | 44.031 | 16.737 | 15.255 | -8.9% | 1.3.21 |
+| macOS | Key join (pre-parsed) | 21.126 | 14.070 | 13.004 | -7.6% | 1.3.21 |
+| Linux | Key join (pre-parsed) | 42.167 | 23.169 | 19.967 | -13.8% | 1.3.21 |
+| macOS | Grouping (22,000) | 56.733 | 41.612 | 35.925 | -13.7% | 1.3.21 |
+| Linux | Grouping (22,000) | 103.565 | 70.743 | 55.565 | -21.5% | 1.3.21 |
+| macOS | Identity (22,000) | 99.878 | 48.984 | 40.442 | -17.4% | 1.3.21 |
+| Linux | Identity (22,000) | 175.760 | 78.540 | 64.439 | -18.0% | 1.3.21 |
+| macOS | Key join (22,000) | 108.240 | 59.928 | 57.373 | -4.3% | Tie |
+| Linux | Key join (22,000) | 193.841 | 96.529 | 81.986 | -15.1% | 1.3.21 |
+
+All three 10,000-order transforms with parsing beat 1.3.20 in all 12
+rounds on each host. The 10% time target applies to these six comparisons.
+The smaller and larger workloads and pre-parsed trees check for regressions.
+Pre-parsed grouping on macOS took 1.0% longer, losing nine rounds while
+allocating 9.8% less. At 22,000 orders the key join on macOS took just 4.3%
+less time. The largest gains do not apply to every size.
+
+Earlier versions missed the target. [One loader](https://github.com/skuirrels/Xsl3/actions/runs/52157792070)
+slowed small inputs, [one revision](https://github.com/skuirrels/Xsl3/actions/runs/52159234080)
+reduced Linux identity time by only 7.2% and [the next](https://github.com/skuirrels/Xsl3/actions/runs/52160019455)
+reduced Linux key-join time by 9.1%. The final comparison includes
+shallow-copy improvements and decimal conversion reuse. Linux runners
+vary between assignments, so compare versions within each run.
+
+The XSLT 1.0 stylesheets run with the default tree selection. These use
+the [1.0 corpus](../bench/corpus/xslt10) and differ from the 3.0 workloads.
+
+| Host | Workload | Stock .NET ms | 1.3.20 ms | 1.3.21 ms | Change | Winner |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| macOS | Identity | 30.402 | 25.152 | 25.099 | -0.2% | Tie |
+| Linux | Identity | 50.711 | 34.187 | 32.199 | -5.8% | 1.3.21 |
+| macOS | Key join | 26.318 | 22.691 | 22.500 | -0.8% | Tie |
+| Linux | Key join | 40.394 | 29.499 | 29.536 | +0.1% | Tie |
+
+### Reproduction and limits
+
+The [benchmark harness](https://github.com/skuirrels/Xsl3/tree/87f2d38ff1fb43cc4597d30eccb4b4cbbb956fe1/eng/XmlLoadingProbe)
+compared the runtime from this release with 1.3.20 (`6d330c8`),
+SaxonCS-HE 13.1 and stock .NET on macOS arm64 and
+[Linux x64](https://github.com/skuirrels/Xsl3/actions/runs/52160902583).
+Each engine ran in its own process with default tiering on .NET 10.0.14
+on macOS and 10.0.16 on Linux. Each
+stylesheet compiled once per case. After 1.4 seconds of warm-up, each
+engine ran for at least 350 ms and six calls per round to `Stream.Null`.
+Each of the six process orders ran twice. Tables show medians of the 12
+round medians. The separate loader comparison used 1.8 seconds of warm-up
+and at least 310 ms per round. The third process for that check repeats
+the baseline loader. Input and stylesheet hashes matched across hosts.
+Output captures before and after timing matched across engines, hosts
+and reader versus pre-parsed inputs.
+
+The loader uses the chunk behaviour of the built-in .NET XML reader for
+ordinary untyped inputs with whitespace preserved. Custom, positioned
+and validating readers use the general loop. The loader resumes that
+loop on DTDs and mixed text that needs merging. The timings do not predict
+the same savings for those paths, long text values or file I/O.
+
 ## Grouping and JSON conversion in 1.3.20
 
 The [grouping stylesheet](../bench/corpus/xslt30/micro/grouping.xsl) groups

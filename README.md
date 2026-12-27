@@ -10,16 +10,16 @@ intermediate representation) and is growing it into a conformant XSLT 3.0 / XPat
 faster than stock on XSLT 1.0 and aims to be clearly faster than SaxonCS on 2.0/3.0.
 The full design is in [SPEC.md](SPEC.md).
 
-> **1.3.20 supports .NET 11 applications.** XSLT 1.0 behaves as stock `System.Xml.Xsl`.
+> **1.3.21 supports .NET 11 applications.** XSLT 1.0 behaves as stock `System.Xml.Xsl`.
 > XSLT 2.0 and XPath 3.1 are implemented. Schema awareness is available through
 > `XsltSettings.SchemaAware`. Find the packages on NuGet
 > ([Xsl3](https://www.nuget.org/packages/Xsl3), [Xsl3.Build](https://www.nuget.org/packages/Xsl3.Build),
 > [Xsl3.Cli](https://www.nuget.org/packages/Xsl3.Cli)) and on [GitHub](https://github.com/skuirrels/Xsl3/releases).
 
-Version 1.3.20 reduces the cost of grouping orders in a pre-parsed
-`CompactDocument`. For large JSON inputs without a custom fallback,
-`json-to-xml()` builds the XML tree directly, avoiding a temporary XML
-string and a second parse.
+Version 1.3.21 speeds up XML loading and reduces allocations in compact trees.
+In the 10,000-order XSLT 3.0 benchmarks, grouping, identity and key joins
+took about 15–27% less time than 1.3.20 on macOS and Linux, including XML
+parsing and output. These transforms allocated about 35–37% fewer managed bytes.
 See the [performance measurements](docs/performance.md).
 
 Set `XsltSettings.StreamedExecution = true` before compiling or loading eligible stylesheet source
@@ -33,7 +33,7 @@ Streaming remains experimental with `supports-streaming = no`. Supported streami
 the original Phase 7 memory and throughput gates.
 
 Update `Xsl3`, `Xsl3.Build` and `Xsl3.Cli` together and regenerate saved stylesheets with matching
-packages. See the [changelog](CHANGELOG.md), [1.3.20 release notes](docs/releases/1.3.20.md) and
+packages. See the [changelog](CHANGELOG.md), [1.3.21 release notes](docs/releases/1.3.21.md) and
 [Phase 7 handoff](docs/plan/p7-handoff.md).
 
 ## Current Status

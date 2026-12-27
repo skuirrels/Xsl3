@@ -626,14 +626,47 @@ namespace Xsl3.Runtime
 
         // ------------------------------------------------------------ types
 
+        // Compact input trees intern short strings. Reuse their immutable
+        // conversions in this transform only. The result sequences themselves
+        // are always fresh. Value indexes can collide across documents.
+        private (string Source, AtomicValue Atom)[]? _nodeAtoms;
+        private int _shortValueUses;
+
+        private AtomicValue NodeAtom(XPathNavigator node, bool key)
+        {
+            if (node is not Tree.CompactNavigator compact || compact.Document._pool != null)
+                return ConvertNodeValue(node.Value, key);
+
+            int index = compact.StoredValueIndex();
+            if (index < 0) return ConvertNodeValue(node.Value, key);
+            string text = compact.Document._values[index];
+            // Defer the table on small inputs and never retain long values.
+            if (text.Length > Tree.CompactDocument.Builder.ShortValue ||
+                (_nodeAtoms == null && ++_shortValueUses <= 512))
+                return ConvertNodeValue(text, key);
+
+            var atoms = _nodeAtoms ??= new (string, AtomicValue)[2048];
+            ref var slot = ref atoms[index & (atoms.Length - 1)];
+            if (ReferenceEquals(slot.Source, text) &&
+                slot.Atom.Type == (key ? AtomicTypes.String : AtomicTypes.Decimal))
+                return slot.Atom;
+
+            var atom = ConvertNodeValue(text, key);
+            slot = (text, atom);
+            return atom;
+        }
+
+        private static AtomicValue ConvertNodeValue(string text, bool key) =>
+            key ? AtomicValue.OfString(CodepointKeyString(text)) : Casting.FromString(text, AtomicTypes.Decimal);
+
         public IList<XPathItem> X31Cast(IList<XPathItem> seq, double targetId, bool allowEmpty)
         {
             var target = (CastTarget)Constant((int)targetId);
-            // Integer grouping keys often come from one untyped attribute. Its
-            // string value is sufficient, without allocating an intermediate atom.
-            if (target.Kind == CastKind.Atomic && target.Type == AtomicTypes.Integer &&
+            // A single untyped node can be converted without an intermediate atom.
+            if (target.Kind == CastKind.Atomic && (target.Type == AtomicTypes.Integer || target.Type == AtomicTypes.Decimal) &&
                 seq.Count == 1 && seq[0] is XPathNavigator node && Xsl3.Schema.SchemaTypes.TypeOf(node) == null)
             {
+                if (target.Type == AtomicTypes.Decimal) return One(NodeAtom(node, key: false));
                 string text = node.Value;
                 return One(Lexical.TryParseInteger(text, out BigInteger value)
                     ? AtomicValue.OfInteger(value)

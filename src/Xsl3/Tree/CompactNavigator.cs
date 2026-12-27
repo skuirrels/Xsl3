@@ -24,10 +24,6 @@ namespace Xsl3.Tree
         private int _ns = None;                                 // index into _scope
         private (string Prefix, string Uri, int Owner, int Decl)[]? _scope;
 
-        // The name last asked for and its expanded-name id (callers ask for the same name over and over).
-        private string? _askedLocal, _askedUri;
-        private int _askedId;
-
         /// <summary>The parts of this text node written with disable-output-escaping, or null.</summary>
         internal List<(int Start, int Length)>? RawText =>
             _attr == None && _ns == None && _doc._rawText != null && _doc._rawText.TryGetValue(_node, out var raw) ? raw : null;
@@ -52,9 +48,6 @@ namespace Xsl3.Tree
             _attr = other._attr;
             _ns = other._ns;
             _scope = other._scope;
-            _askedLocal = other._askedLocal;
-            _askedUri = other._askedUri;
-            _askedId = other._askedId;
         }
 
         internal CompactDocument Document => _doc;
@@ -166,6 +159,18 @@ namespace Xsl3.Tree
             }
         }
 
+        // The builder interns short strings across attributes and text.
+        // Multi-node string values and namespaces have no such index.
+        internal int StoredValueIndex()
+        {
+            if (_attr != None) return _doc._attrValue[_attr];
+            if (_ns != None) return None;
+            if (_doc.Kind(_node) is not ((int)XPathNodeType.Element or (int)XPathNodeType.Root))
+                return _doc.DataAt(_node);
+            int child = _node + 1;
+            return _doc.EndAt(_node) == child + 1 && _doc.IsText(child) ? _doc.DataAt(child) : None;
+        }
+
         public override string Value
         {
             get
@@ -251,7 +256,7 @@ namespace Xsl3.Tree
             {
                 return false;
             }
-            int target = Target(localName, namespaceURI);
+            int target = _doc.ExpandedId(localName, namespaceURI);
             if (target == CompactDocument.Absent)
             {
                 return false;
@@ -271,7 +276,7 @@ namespace Xsl3.Tree
         {
             if (OnContent && _doc.Kind(_node) == (int)XPathNodeType.Element && _doc.DataAt(_node) is int a and not None)
             {
-                int target = Target(localName, namespaceURI);
+                int target = _doc.ExpandedId(localName, namespaceURI);
                 for (; target != CompactDocument.Absent && a < _doc._attrCount && _doc._attrOwner[a] == _node; a++)
                 {
                     if (_doc._expanded[_doc._attrName[a]] == target)
@@ -295,6 +300,12 @@ namespace Xsl3.Tree
             {
                 return false;
             }
+            // With no declarations or inheritance boundaries, the only
+            // namespace is implicit xml. Avoid walking every ancestor on
+            // each element of a shallow copy.
+            if (scope is XPathNamespaceScope.Local or XPathNamespaceScope.ExcludeXml &&
+                _doc._scopes == null && _doc._noInherit == null)
+                return false;
             var list = _doc.InScopeNamespaces(_node);
             int i = NextNamespace(list, 0, scope);
             if (i == None)
@@ -473,7 +484,7 @@ namespace Xsl3.Tree
             {
                 return false;
             }
-            int target = Target(localName, namespaceURI);
+            int target = _doc.ExpandedId(localName, namespaceURI);
             if (target == CompactDocument.Absent)
             {
                 return false;
@@ -487,7 +498,7 @@ namespace Xsl3.Tree
             {
                 return false;
             }
-            int target = Target(localName, namespaceURI);
+            int target = _doc.ExpandedId(localName, namespaceURI);
             if (target == CompactDocument.Absent)
             {
                 return false;
@@ -562,7 +573,7 @@ namespace Xsl3.Tree
 
         public override bool MoveToFollowing(string localName, string namespaceURI, XPathNavigator? end)
         {
-            int target = Target(localName, namespaceURI);
+            int target = _doc.ExpandedId(localName, namespaceURI);
             if (target == CompactDocument.Absent)
             {
                 return false;
@@ -624,18 +635,6 @@ namespace Xsl3.Tree
             _attr = None;
             _ns = None;
             _scope = null;
-        }
-
-        /// <summary>The expanded-name id of the name asked for (Absent if no node has it).</summary>
-        private int Target(string localName, string namespaceURI)
-        {
-            if (!ReferenceEquals(localName, _askedLocal) || !ReferenceEquals(namespaceURI, _askedUri))
-            {
-                _askedId = localName == null || namespaceURI == null ? CompactDocument.Absent : _doc.ExpandedId(localName, namespaceURI);
-                _askedLocal = localName;
-                _askedUri = namespaceURI;
-            }
-            return _askedId;
         }
 
         // Order

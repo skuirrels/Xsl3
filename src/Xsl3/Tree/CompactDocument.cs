@@ -24,6 +24,8 @@ namespace Xsl3.Tree
 
         internal const int None = -1;
 
+        // Flat for small trees. For paged inputs these fields alias the last
+        // page for appends. Random accesses go through the page-aware helpers.
         // Nodes; 0 is the document node. _kind holds the XPathNodeType, and EmptyTag for an element written <e/>.
         internal byte[] _kind = null!;
         internal int[] _parent = null!;         // None for the document node
@@ -381,9 +383,16 @@ namespace Xsl3.Tree
             }
         }
 
+        // One immutable fast lookup per input document, shared by all its
+        // navigators. Collisions always fall back to the complete index.
+        private int[]? _nameSlots;
+        private const int NameSlotCount = 64;
+        private static int NameSlot(string local) => (local.Length * 17 + local[0]) & (NameSlotCount - 1);
+
         internal void BuildExpandedNames()
         {
             _expanded = new int[_local.Length];
+            _nameSlots = new int[NameSlotCount];
             _expandedIds = new Dictionary<string, List<(string, int)>>(StringComparer.Ordinal);
             int next = 0;
             for (int i = 0; i < _local.Length; i++)
@@ -407,11 +416,25 @@ namespace Xsl3.Tree
                     list.Add((_uri[i], found));
                 }
                 _expanded[i] = found;
+                if (_local[i].Length > 0) _nameSlots[NameSlot(_local[i])] = i + 1;
             }
         }
 
         /// <summary>The expanded-name id of a local name and namespace, or Absent when no node in the tree has it.</summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
         internal int ExpandedId(string localName, string namespaceUri)
+        {
+            if (string.IsNullOrEmpty(localName) || namespaceUri == null) return Absent;
+            if (_nameSlots != null)
+            {
+                int name = _nameSlots[NameSlot(localName)] - 1;
+                if (name < 0) return Absent;
+                if (_local[name] == localName && _uri[name] == namespaceUri) return _expanded[name];
+            }
+            return FindExpandedId(localName, namespaceUri);
+        }
+
+        private int FindExpandedId(string localName, string namespaceUri)
         {
             if (_pool != null)
             {

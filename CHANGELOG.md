@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+## [1.3.21](https://github.com/skuirrels/Xsl3/releases/tag/v1.3.21) — 2026-12-27
+
+- Build compact XML trees with reusable buffers. For ordinary untyped input
+  from the standard XML reader, look up short values before allocating strings.
+  Keep schema annotations, DTD identity and adjacent text handling on the
+  existing reader path.
+- Share name lookups across navigators. Reuse codepoint keys and decimal
+  conversions of short untyped values within a transform.
+- Avoid walking ancestors for implicit namespaces on shallow copies. Copy
+  unqualified attributes directly on elements inside copied documents while
+  still rejecting attributes directly in document content.
+- See the [macOS and Linux measurements](docs/performance.md) for comparisons
+  with 1.3.20, SaxonCS-HE and stock .NET.
+
 ## [1.3.20](https://github.com/skuirrels/Xsl3/releases/tag/v1.3.20) — 2026-12-27
 
 - Skip nonmatching subtrees with fewer parent lookups in `CompactDocument`.
