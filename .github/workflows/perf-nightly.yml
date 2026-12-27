@@ -30,7 +30,7 @@ jobs:
           cp src/Xsl3/bin/Release/net10.0/Xsl3.dll evidence/candidate/
           sha256sum evidence/{old,candidate}/{Xsl3,Probe}.dll | tee evidence/binaries.txt
           dotnet --info > evidence/runtime.txt
-          python3 eng/IdentityProbe/run.py evidence 2200:identity:tree 10000:identity:tree > evidence/data.jsonl
+          python3 eng/IdentityProbe/run.py evidence 2200:identity:tree 10000:identity:tree 2200:identity:full 10000:identity:full 10000:key-join:tree 2200:string-recursion:full > evidence/data.jsonl
           python3 eng/IdentityProbe/report.py evidence/data.jsonl | tee evidence/results.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()

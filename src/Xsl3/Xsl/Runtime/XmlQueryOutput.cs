@@ -1249,6 +1249,7 @@ namespace Xsl3.Runtime
             {
                 cache.WriteStartAttribute(string.Empty, navigator.LocalName, string.Empty);
                 cache.WriteString(navigator.Value);
+                cache.WriteEndAttribute();
                 return false;
             }
 
@@ -1416,9 +1417,9 @@ namespace Xsl3.Runtime
 
             while (true)
             {
-                if (StartCopy(navigator, _depth == depthStart, navigator.NodeType))
+                nodeType = navigator.NodeType;
+                if (StartCopy(navigator, _depth == depthStart, nodeType))
                 {
-                    nodeType = navigator.NodeType;
                     Debug.Assert(nodeType == XPathNodeType.Element, "StartCopy should return true only for Element nodes.");
                     if (_depth - 1 == depthStart)
                     {
@@ -1436,7 +1437,7 @@ namespace Xsl3.Runtime
                         do
                         {
                             CopyAttributeAnnotation(navigator, typedCopy);
-                            StartCopy(navigator, false, navigator.NodeType);
+                            StartCopy(navigator, false, XPathNodeType.Attribute);
                         }
                         while (navigator.MoveToNextAttribute());
                         navigator.MoveToParent();

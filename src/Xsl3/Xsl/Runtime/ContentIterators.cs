@@ -244,16 +244,19 @@ namespace Xsl3.Runtime
     [EditorBrowsable(EditorBrowsableState.Never)]
     public struct AttributeContentIterator
     {
-        private XPathNavigator _navCurrent;
         private enum State : byte { First, Attributes, Children, Done }
+
+        private XPathNavigator _navCurrent;
         private State _state;
 
+        /// <summary>Start a new traversal with an independent cursor.</summary>
         public void Create(XPathNavigator context)
         {
             _navCurrent = XmlQueryRuntime.SyncToNavigator(_navCurrent, context);
             _state = State.First;
         }
 
+        /// <summary>Visit attributes before children. Current is undefined after exhaustion.</summary>
         public bool MoveNext()
         {
             // Unlike the general navigator filter we own the cursor. Once the last
