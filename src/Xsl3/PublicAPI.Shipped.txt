@@ -680,6 +680,7 @@ Xsl3.Runtime.XsltLibrary.X31StripInputAnnotations() -> int
 Xsl3.Runtime.XsltLibrary.X31Subscript(System.Collections.Generic.IList<System.Xml.XPath.XPathItem!>! items, System.Collections.Generic.IList<System.Xml.XPath.XPathItem!>! predicate) -> System.Collections.Generic.IList<System.Xml.XPath.XPathItem!>!
 Xsl3.Runtime.XsltLibrary.X31SubstringAfter(string! s, string! t) -> string!
 Xsl3.Runtime.XsltLibrary.X31SubstringBefore(string! s, string! t) -> string!
+Xsl3.Runtime.XsltLibrary.X31SumArithmetic(System.Collections.Generic.IList<System.Xml.XPath.XPathItem!>! values, double sc) -> System.Xml.XPath.XPathItem!
 Xsl3.Runtime.XsltLibrary.X31SumDoubles(System.Collections.Generic.IList<double>! values) -> System.Xml.XPath.XPathItem!
 Xsl3.Runtime.XsltLibrary.X31SumNodes(System.Collections.Generic.IList<System.Xml.XPath.XPathItem!>! nodes) -> System.Xml.XPath.XPathItem!
 Xsl3.Runtime.XsltLibrary.X31SystemProperty(string! name, double context) -> System.Xml.XPath.XPathItem!

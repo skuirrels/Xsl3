@@ -303,8 +303,19 @@ namespace Xsl3.Runtime
 
         // ------------------------------------------------------------ arithmetic and strings
 
+        // An arithmetic expression produces only atomic values, including
+        // durations. Keep fn:sum's validation, promotion, overflow and empty zero.
+        public XPathItem X31SumArithmetic(IList<XPathItem> values, double sc)
+        {
+            XmlQueryRuntime.CheckCancellation();
+            return values.Count == 0 ? AtomicValue.OfInteger(0) : Aggregates.Sum(values, null, X31ContextFor(sc));
+        }
+
         public IList<XPathItem> X31Arithmetic(IList<XPathItem> left, IList<XPathItem> right, double op)
         {
+            if (left is NodeConversion xValue && right is NodeConversion yValue)
+                return One(Xdm.Arithmetic.Apply((ArithmeticOp)(int)op, xValue.Atom, yValue.Atom, Tz));
+
             if (left.Count == 1 && right.Count == 1 && left[0] is XPathNavigator l && right[0] is XPathNavigator r && (ArithmeticOp)(int)op != ArithmeticOp.IntegerDivide)
             {
                 // Xsl3 (P4): two nodes (untyped, so both xs:untypedAtomic, cast to xs:double): double arithmetic.
@@ -627,37 +638,50 @@ namespace Xsl3.Runtime
         // ------------------------------------------------------------ types
 
         // Compact input trees intern short strings. Reuse their immutable
-        // conversions in this transform only. The result sequences themselves
-        // are always fresh. Value indexes can collide across documents.
-        private (string Source, AtomicValue Atom)[]? _nodeAtoms;
+        // conversions in this transform only. The singleton must be immutable
+        // because multiple variables may refer to it after a cache hit.
+        private sealed class NodeConversion(AtomicValue atom) : ListBase<XPathItem>
+        {
+            internal AtomicValue Atom => atom;
+            public override int Count => 1;
+            public override XPathItem this[int index]
+            {
+                get => index == 0 ? atom : throw new System.ArgumentOutOfRangeException(nameof(index));
+                set => throw new System.NotSupportedException();
+            }
+        }
+
+        private (string Source, NodeConversion Value)[]? _nodeAtoms;
         private int _shortValueUses;
 
-        private AtomicValue NodeAtom(XPathNavigator node, bool key)
+        private IList<XPathItem> NodeConversionFor(XPathNavigator node, AtomicType type)
         {
-            if (node is not Tree.CompactNavigator compact || compact.Document._pool != null)
-                return ConvertNodeValue(node.Value, key);
+            // Integer casts alone (e.g. sequential row IDs) do not justify a table.
+            if ((type == AtomicTypes.Integer && _nodeAtoms == null) ||
+                node is not Tree.CompactNavigator compact || compact.Document._pool != null)
+                return One(ConvertNodeValue(node.Value, type));
 
             int index = compact.StoredValueIndex();
-            if (index < 0) return ConvertNodeValue(node.Value, key);
+            if (index < 0) return One(ConvertNodeValue(node.Value, type));
             string text = compact.Document._values[index];
             // Defer the table on small inputs and never retain long values.
             if (text.Length > Tree.CompactDocument.Builder.ShortValue ||
                 (_nodeAtoms == null && ++_shortValueUses <= 512))
-                return ConvertNodeValue(text, key);
+                return One(ConvertNodeValue(text, type));
 
-            var atoms = _nodeAtoms ??= new (string, AtomicValue)[2048];
+            var atoms = _nodeAtoms ??= new (string, NodeConversion)[2048];
             ref var slot = ref atoms[index & (atoms.Length - 1)];
-            if (ReferenceEquals(slot.Source, text) &&
-                slot.Atom.Type == (key ? AtomicTypes.String : AtomicTypes.Decimal))
-                return slot.Atom;
-
-            var atom = ConvertNodeValue(text, key);
-            slot = (text, atom);
-            return atom;
+            // Value indexes can collide across documents and across conversions.
+            if (!ReferenceEquals(slot.Source, text) || slot.Value.Atom.Type != type)
+                slot = (text, new NodeConversion(ConvertNodeValue(text, type)));
+            return slot.Value;
         }
 
-        private static AtomicValue ConvertNodeValue(string text, bool key) =>
-            key ? AtomicValue.OfString(CodepointKeyString(text)) : Casting.FromString(text, AtomicTypes.Decimal);
+        private static AtomicValue ConvertNodeValue(string text, AtomicType type) =>
+            type == AtomicTypes.String ? AtomicValue.OfString(CodepointKeyString(text)) :
+            type == AtomicTypes.Integer && Lexical.TryParseInteger(text, out BigInteger value)
+                ? AtomicValue.OfInteger(value)
+                : Casting.FromString(text, type);
 
         public IList<XPathItem> X31Cast(IList<XPathItem> seq, double targetId, bool allowEmpty)
         {
@@ -666,11 +690,7 @@ namespace Xsl3.Runtime
             if (target.Kind == CastKind.Atomic && (target.Type == AtomicTypes.Integer || target.Type == AtomicTypes.Decimal) &&
                 seq.Count == 1 && seq[0] is XPathNavigator node && Xsl3.Schema.SchemaTypes.TypeOf(node) == null)
             {
-                if (target.Type == AtomicTypes.Decimal) return One(NodeAtom(node, key: false));
-                string text = node.Value;
-                return One(Lexical.TryParseInteger(text, out BigInteger value)
-                    ? AtomicValue.OfInteger(value)
-                    : Casting.FromString(text, AtomicTypes.Integer));
+                return NodeConversionFor(node, target.Type);
             }
             AtomicValue? a = Sequences.AtomizeOptional(seq, "the operand of a cast");
             if (a == null)

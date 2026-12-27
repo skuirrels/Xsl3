@@ -1,5 +1,97 @@
 # Performance
 
+## Large key joins in 1.3.22
+
+The [XSLT 3.0 key join](../bench/corpus/xslt30/micro/keys.xsl) indexes
+products by SKU and orders by customer. It multiplies prices by quantities
+and counts other orders for each customer. These results cover
+`XslCompiledTransform.Transform` with an in-memory XML reader, including
+parsing, index construction, lookups and serialization. They measure
+the complete workload. The time saved cannot be attributed to index
+construction alone.
+
+### Elapsed time and managed allocation per transform
+
+Change is relative to 1.3.21. The winner column reports a tie when the
+two lowest medians are within 5% of the lower one.
+
+| Host | Workload | SaxonCS-HE ms | 1.3.21 ms | 1.3.22 ms | Change | Winner |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| macOS | Key join (10,000) | 47.871 | 22.877 | 19.689 | -13.9% | 1.3.22 |
+| Linux | Key join (10,000) | 88.321 | 29.029 | 23.883 | -17.7% | 1.3.22 |
+| macOS | Key join (22,000) | 103.047 | 53.931 | 47.622 | -11.7% | 1.3.22 |
+| Linux | Key join (22,000) | 191.142 | 74.639 | 55.734 | -25.3% | 1.3.22 |
+| macOS | Key join (44,000) | 231.460 | 108.447 | 95.621 | -11.8% | 1.3.22 |
+| Linux | Key join (44,000) | 391.268 | 177.867 | 139.983 | -21.3% | 1.3.22 |
+
+| Host | Workload | SaxonCS-HE MiB | 1.3.21 MiB | 1.3.22 MiB | Change | Winner |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| macOS | Key join (10,000) | 109.217 | 19.279 | 14.028 | -27.2% | 1.3.22 |
+| Linux | Key join (10,000) | 109.213 | 19.278 | 14.028 | -27.2% | 1.3.22 |
+| macOS | Key join (22,000) | 239.610 | 42.418 | 31.024 | -26.9% | 1.3.22 |
+| Linux | Key join (22,000) | 239.602 | 42.416 | 31.022 | -26.9% | 1.3.22 |
+| macOS | Key join (44,000) | 478.483 | 85.389 | 62.983 | -26.2% | 1.3.22 |
+| Linux | Key join (44,000) | 478.469 | 85.388 | 62.981 | -26.2% | 1.3.22 |
+
+### Controls
+
+Each control uses 10,000 orders unless specified. Pre-parsed runs reuse
+the source tree and rebuild indexes per transform. The automatic join
+uses a filter without an explicit key. Stock .NET runs the separate
+[XSLT 1.0 corpus](../bench/corpus/xslt10).
+
+| Host | Workload | SaxonCS-HE ms | 1.3.21 ms | 1.3.22 ms | Change | Winner |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| macOS | Key join (pre-parsed) | 20.049 | 12.376 | 10.133 | -18.1% | 1.3.22 |
+| Linux | Key join (pre-parsed) | 35.321 | 16.737 | 11.953 | -28.6% | 1.3.22 |
+| macOS | Key join (22,000) (pre-parsed) | 45.189 | 29.173 | 23.427 | -19.7% | 1.3.22 |
+| Linux | Key join (22,000) (pre-parsed) | 78.112 | 39.503 | 27.699 | -29.9% | 1.3.22 |
+| macOS | Key join (44,000) (pre-parsed) | 87.845 | 68.491 | 56.814 | -17.0% | 1.3.22 |
+| Linux | Key join (44,000) (pre-parsed) | 160.250 | 112.216 | 74.887 | -33.3% | 1.3.22 |
+| macOS | Key join (200) | 0.991 | 0.507 | 0.458 | -9.6% | 1.3.22 |
+| Linux | Key join (200) | 1.698 | 0.808 | 0.697 | -13.7% | 1.3.22 |
+| macOS | Grouping | 29.201 | 15.246 | 15.373 | +0.8% | Tie |
+| Linux | Grouping | 51.738 | 20.678 | 19.989 | -3.3% | Tie |
+| macOS | Identity | 48.687 | 19.404 | 18.986 | -2.2% | Tie |
+| Linux | Identity | 90.604 | 28.152 | 26.813 | -4.8% | Tie |
+| macOS | Auto join (2,000) | 63.630 | 3.208 | 2.892 | -9.8% | 1.3.22 |
+| Linux | Auto join (2,000) | 102.374 | 4.621 | 4.115 | -11.0% | 1.3.22 |
+
+| Host | Workload | Stock .NET ms | 1.3.21 ms | 1.3.22 ms | Change | Winner |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| macOS | Identity | 30.139 | 24.691 | 25.589 | +3.6% | Tie |
+| Linux | Identity | 38.431 | 29.863 | 30.848 | +3.3% | Tie |
+| macOS | Key join | 26.411 | 23.068 | 23.377 | +1.3% | Tie |
+| Linux | Key join | 30.893 | 25.986 | 25.582 | -1.6% | Tie |
+
+At 10,000, 22,000 and 44,000 orders the full key join beat 1.3.21 in
+all 12 rounds on each host. All six median times fell by at least 10%.
+XSLT 1.0 identity took 3.6% longer on macOS and 3.3% longer on Linux.
+It lost 11 and nine rounds respectively. Neither increase exceeded the
+5% control threshold.
+
+The [first Linux comparison](https://github.com/skuirrels/Xsl3/actions/runs/52186561805)
+saved only 6.1–7.2% on full joins. Grouping took 5.03% longer and identity
+took 4.2% longer. The revised code also skips redundant navigator movement
+for a known compact document and passes arithmetic results directly to
+the sum implementation. Linux runner assignments differed substantially
+in absolute time. Compare each build with the baseline in its own run.
+
+### How to reproduce
+
+The [harness](https://github.com/skuirrels/Xsl3/tree/44feb1168afcf8ecbe46a6118e3d0999f696ad2e/eng/KeyJoinProbe)
+compared the release runtime with 1.3.21 (`1592318`) and SaxonCS-HE 13.1
+or stock .NET on macOS arm64 (.NET 10.0.14) and
+[Linux x64](https://github.com/skuirrels/Xsl3/actions/runs/52187706993) (.NET 10.0.16).
+It used `Corpus.Orders` with 500 products and one customer per 20 orders
+in the customer pool. Each engine ran in its own process with default
+runtime settings, compiled once per case and warmed up for at least
+1.4 seconds. Each of the six process orders ran twice. Each round measured
+at least six calls and 350 ms per engine with output to `Stream.Null`.
+Tables report medians of 12 round medians. Input, stylesheet and output
+hashes matched across hosts and engines, including output captures before
+and after timing and comparisons with pre-parsed input.
+
 ## XML loading and tree construction in 1.3.21
 
 These measurements cover the public `XslCompiledTransform.Transform`

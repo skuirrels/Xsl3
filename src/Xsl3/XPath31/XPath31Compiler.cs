@@ -330,6 +330,17 @@ namespace Xsl3.XPath31
 
         private static bool IsDouble(QilNode n) => n.XmlType!.TypeCode == System.Xml.Schema.XmlTypeCode.Double && n.XmlType.IsSingleton;
 
+        // Keep count() next to cached results such as an xsl:key lookup.
+        // A Let evaluates its body once, and only one conditional arm runs.
+        private QilNode CountItems(QilNode items) => items switch
+        {
+            QilLoop { NodeType: QilNodeType.Loop, Variable.NodeType: QilNodeType.Let } let =>
+                _f.Loop(let.Variable, CountItems(let.Body)),
+            QilTernary { NodeType: QilNodeType.Conditional } choice =>
+                _f.Conditional(choice.Left, CountItems(choice.Center), CountItems(choice.Right)),
+            _ => _f.Length(items),
+        };
+
         /// <summary>A node whose value is an XPath sequence (item, item*, node, node*).</summary>
         private QilNode Items(QilNode n)
         {
@@ -1242,7 +1253,8 @@ namespace Xsl3.XPath31
                         return StatefulCall(nameof(XsltLibrary.X31FunctionParameterCount), T.Item, parameter);
                     case ("count", 1):
                         // A native double is an xs:integer to Items (as positions are).
-                        return _f.XsltConvert(_f.Length(Items(built[0])), T.DoubleX);
+                        return _f.XsltConvert(!_sc.ForwardOnly && built[0].XmlType!.IsNode
+                            ? CountItems(built[0]) : _f.Length(Items(built[0])), T.DoubleX);
                     case ("data", 1) when _sc.ForwardOnly:
                         return AtomizeEach(built[0]);
                     case ("string-join", 1) when _sc.ForwardOnly:
@@ -1255,6 +1267,8 @@ namespace Xsl3.XPath31
                     case ("avg" or "min" or "max", 1) when _sc.ForwardOnly && UntypedNumericNodes(built[0])
                         && (name.LocalName == "avg" || _sc.DefaultCollation == Functions.Collation.CodepointUri):
                         return ForwardUntypedAggregate(name.LocalName, built[0]);
+                    case ("sum", 1) when !_sc.ForwardOnly && ArithmeticItems(built[0]):
+                        return Call(nameof(XsltLibrary.X31SumArithmetic), T.Item, built[0], StaticId());
                     case ("sum", 1) when UntypedNumericNodes(built[0]):
                     {
                         // Untyped nodes have one untypedAtomic value each, converted to double by sum.
@@ -1274,6 +1288,12 @@ namespace Xsl3.XPath31
                 return TypedCall(name.LocalName, built) ?? CallLibrary(call, name, built.Select(Items).ToList());
             }
             return CallLibrary(call, name, args.Select(a => Items(Build(a))).ToList());
+        }
+
+        private static bool ArithmeticItems(QilNode value)
+        {
+            while (value is QilLoop { NodeType: QilNodeType.Loop } loop) value = loop.Body;
+            return value is QilInvokeEarlyBound call && call.ClrMethod == s_methods[nameof(XsltLibrary.X31Arithmetic)];
         }
 
         private bool UntypedNumericNodes(QilNode nodes) => _sc.Schemas == null && nodes.XmlType!.IsSubtypeOf(T.NodeNotRtfS)

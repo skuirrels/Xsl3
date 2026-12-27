@@ -1,5 +1,6 @@
 // Licensed under the MIT license. See LICENSE.TXT in the repository root.
 
+using System;
 using System.Globalization;
 using System.Numerics;
 using System.Text;
@@ -239,8 +240,21 @@ namespace Xsl3.Xdm
         internal const string DecimalFormat = "0.############################";
 
         /// <summary>xs:decimal canonical form: no exponent, no trailing zeros, no point for integral values.</summary>
-        public static string DecimalToString(decimal d) =>
-            d.ToString(DecimalFormat, InvariantNumberFormat.Info);
+        public static string DecimalToString(decimal d)
+        {
+            // Decimal's default invariant format preserves the scale and never
+            // uses an exponent. At most 29 digits, a sign and a decimal point.
+            Span<char> buffer = stackalloc char[32];
+            if (!d.TryFormat(buffer, out int length, provider: InvariantNumberFormat.Info))
+                return d.ToString(DecimalFormat, InvariantNumberFormat.Info);
+
+            if (d.Scale != 0)
+            {
+                while (buffer[length - 1] == '0') length--;
+                if (buffer[length - 1] == '.') length--;
+            }
+            return new string(buffer[..length]);
+        }
 
         public static string DoubleToString(double d) => FloatingToString(d, d.ToString("R", InvariantNumberFormat.Info));
 
