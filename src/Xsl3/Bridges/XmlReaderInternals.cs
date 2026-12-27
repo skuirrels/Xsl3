@@ -27,6 +27,11 @@ namespace System.Xml
         private static readonly PropertyInfo? s_whitespaceHandling = Type.GetType(ImplTypeName)?.GetProperty("WhitespaceHandling", Instance);
         private static readonly PropertyInfo? s_textReaderImpl = typeof(XmlTextReader).GetProperty("Impl", Instance);
 
+        // Only use the chunk-filling behaviour of the exact runtime reader
+        // on the versions checked by the compact input loader.
+        internal static bool IsTextReaderImpl(XmlReader reader) =>
+            reader.GetType() == s_implType && Environment.Version.Major is >= 8 and <= 11;
+
         /// <summary>Upstream: <c>(reader as XmlTextReaderImpl)?.GetResolver()</c>.</summary>
         [DynamicDependency("GetResolver", "System.Xml.XmlTextReaderImpl", Asm)]
         public static bool TryGetTextReaderImplResolver(XmlReader reader, out XmlResolver? resolver)

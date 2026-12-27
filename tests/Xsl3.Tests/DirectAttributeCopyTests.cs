@@ -132,6 +132,41 @@ public sealed class DirectAttributeCopyTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ShallowAttributeCopiesRespectTheCurrentDocumentDepth(bool legacy)
+    {
+        const string source = "<doc a='one &amp; two' b='original' xmlns:p='urn:p' p:c='other'/>";
+        static string Stylesheet(string content) => $$"""
+            <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+              <xsl:output omit-xml-declaration="yes"/>
+              <xsl:mode on-no-match="shallow-copy"/>
+              <xsl:template match="/"><wrapper><xsl:copy>{{content}}</xsl:copy></wrapper></xsl:template>
+            </xsl:stylesheet>
+            """;
+        using var valid = XmlReader.Create(new StringReader(source));
+        string result = Run(Stylesheet("""
+            <item>
+              <xsl:apply-templates select="doc/@*"/>
+              <xsl:attribute name="b">replacement</xsl:attribute>
+            </item>
+            """), valid, false, legacy, false);
+        var output = new XmlDocument();
+        output.LoadXml(result);
+        var item = Assert.IsType<XmlElement>(output.SelectSingleNode("/wrapper/item"));
+        Assert.Equal("one & two", item.GetAttribute("a"));
+        Assert.Equal("replacement", item.GetAttribute("b"));
+        Assert.Equal("other", item.GetAttribute("c", "urn:p"));
+
+        using var invalid = XmlReader.Create(new StringReader(source));
+        string sheet = Stylesheet("<xsl:apply-templates select='doc/@a'/>");
+        if (legacy)
+            Assert.Equal("XTDE0420", Assert.Throws<XdmException>(() => Run(sheet, invalid, false, true, false)).Code);
+        else
+            Assert.Equal("XTDE0420", Assert.IsType<XdmException>(Assert.Throws<XsltDynamicException>(() => Run(sheet, invalid, false, false, false)).InnerException).Code);
+    }
+
+    [Theory]
     [InlineData("<xsl:document><xsl:copy-of select='@*'/></xsl:document>", "XTDE0420")]
     [InlineData("<out><xsl:text>child</xsl:text><xsl:copy-of select='@*'/></out>", "XTDE0410")]
     public void InvalidAttributeConstructionKeepsItsDynamicError(string body, string code)

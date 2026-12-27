@@ -33,7 +33,7 @@ public sealed partial class CompactDocument
             Data = new[] { document._data };
         }
 
-        internal void Add()
+        internal void Add(CompactDocument document)
         {
             int remaining = Array.MaxLength - Capacity;
             if (remaining <= 0) throw new OutOfMemoryException();
@@ -47,11 +47,11 @@ public sealed partial class CompactDocument
                 Array.Resize(ref Name, size);
                 Array.Resize(ref Data, size);
             }
-            Kind[_count] = new byte[length];
-            Parent[_count] = new int[length];
-            End[_count] = new int[length];
-            Name[_count] = new int[length];
-            Data[_count] = new int[length];
+            document._kind = Kind[_count] = GC.AllocateUninitializedArray<byte>(length);
+            document._parent = Parent[_count] = GC.AllocateUninitializedArray<int>(length);
+            document._end = End[_count] = GC.AllocateUninitializedArray<int>(length);
+            document._name = Name[_count] = GC.AllocateUninitializedArray<int>(length);
+            document._data = Data[_count] = GC.AllocateUninitializedArray<int>(length);
             _count++;
             Capacity += length;
         }
