@@ -18,6 +18,86 @@ namespace Xsl3.Tests;
 public sealed class KeyEncodingTests
 {
     [Fact]
+    public void StandaloneIntegerArithmeticStillAtomizesArraysAndRejectsMultipleItems()
+    {
+        using var input = XmlReader.Create(new StringReader("<doc n='  +127 '/>"));
+        Assert.Equal("12|129|true|XPTY0004", Run("""
+            <xsl:template match="/doc" xmlns:xs="http://www.w3.org/2001/XMLSchema"
+              xmlns:err="http://www.w3.org/2005/xqt-errors">
+              <xsl:value-of select="xs:integer(@n) idiv 10, xs:integer(@n) + [2],
+                empty(xs:integer(@n) * ())" separator="|"/>
+              <xsl:text>|</xsl:text>
+              <xsl:try>
+                <xsl:value-of select="xs:integer(@n) + [1,2]"/>
+                <xsl:catch><xsl:value-of select="local-name-from-QName($err:code)"/></xsl:catch>
+              </xsl:try>
+            </xsl:template>
+            """, input));
+    }
+
+    [Fact]
+    public void CountingAConditionalOutsideKeyStillChecksTheRoot()
+    {
+        using var input = XmlReader.Create(new StringReader("<doc/>"));
+        Assert.Equal("XPDY0050", Run("""
+            <xsl:template match="/doc" xmlns:err="http://www.w3.org/2005/xqt-errors">
+              <xsl:variable name="el" as="element()"><e/></xsl:variable>
+              <xsl:for-each select="$el">
+                <xsl:try>
+                  <xsl:value-of select="count(if (self::e) then (/) else ())"/>
+                  <xsl:catch><xsl:value-of select="local-name-from-QName($err:code)"/></xsl:catch>
+                </xsl:try>
+              </xsl:for-each>
+            </xsl:template>
+            """, input));
+    }
+
+    [Theory]
+    [InlineData("count(sum(n ! (1 idiv 0)))", "FOAR0001")]
+    [InlineData("exists(sum(n ! (1 idiv 0)))", "FOAR0001")]
+    [InlineData("empty(sum(n ! (xs:date('2001-01-01') + xs:dayTimeDuration('P1D'))))", "FORG0006")]
+    public void InspectingSumCardinalityStillRaisesErrors(string select, string expected)
+    {
+        using var input = XmlReader.Create(new StringReader("<doc><n>1</n><n>2</n></doc>"));
+        Assert.Equal(expected, Run($$"""
+            <xsl:template match="/doc" xmlns:xs="http://www.w3.org/2001/XMLSchema"
+              xmlns:err="http://www.w3.org/2005/xqt-errors">
+              <xsl:try>
+                <xsl:value-of select="{{select}}"/>
+                <xsl:catch><xsl:value-of select="local-name-from-QName($err:code)"/></xsl:catch>
+              </xsl:try>
+            </xsl:template>
+            """, input));
+    }
+
+    [Fact]
+    public void NamespaceLookupsUseDocumentOrderForSingleAndRepeatedValues()
+    {
+        var doc = new XmlDocument();
+        using var input = XmlReader.Create(new StringReader(
+            "<doc xmlns:p='urn:p' xmlns:q='urn:q'><n xmlns:r='urn:r' xmlns:s='urn:s'/></doc>"));
+        doc.Load(input);
+        using var stylesheet = XmlReader.Create(new StringReader("""
+            <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+              <xsl:output method="text"/>
+              <xsl:key name="k" match="namespace-node()" use="'a'"/>
+              <xsl:template match="/doc">
+                <xsl:value-of select="string-join(key('k','a') ! name(.), ','),
+                  string-join(key('k',('a','a')) ! name(.), ',')" separator="|"/>
+              </xsl:template>
+            </xsl:stylesheet>
+            """));
+        var transform = new XslCompiledTransform();
+        transform.Load(stylesheet, new XsltSettings { StreamedExecution = false }, null);
+        using var output = new StringWriter();
+        transform.Transform(doc, null, output);
+        string[] sequences = output.ToString().Split('|');
+        Assert.Equal(2, sequences.Length);
+        Assert.Equal(8, sequences[0].Split(',').Length);
+        Assert.Equal(sequences[1], sequences[0]);
+    }
+
+    [Fact]
     public void IdenticalKeysInDifferentDocumentsUseSeparateIndexes()
     {
         using var input = XmlReader.Create(new StringReader("<doc><row id='x'>first</row></doc>"));

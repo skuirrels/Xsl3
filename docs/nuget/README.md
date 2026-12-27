@@ -9,7 +9,7 @@ as they do with stock .NET.
 
 Version 1.3.22 speeds up repeated `xsl:key` lookups. In the XSLT 3.0
 order benchmark on macOS and Linux, joins on 10,000 to 44,000 orders took
-about 12–25% less time than 1.3.21, including XML parsing and output.
+about 11–15% less time than 1.3.21, including XML parsing and output.
 These transforms allocated 26–27% fewer managed bytes.
 
 Set `XsltSettings.StreamedExecution = true` before compiling or loading eligible stylesheet source

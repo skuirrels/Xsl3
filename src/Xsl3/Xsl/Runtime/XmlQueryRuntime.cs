@@ -1379,7 +1379,7 @@ namespace Xsl3.Runtime
             ArrayList docIndexes;
             Debug.Assert(context != null);
 
-            // Every position in a compact tree has the same root. A published
+            // Xsl3 (P4): every position in a compact tree has the same root. A published
             // index for that exact tree needs no navigator movement. Shared
             // indexes, failed builds and other documents follow the normal path.
             if (_sharedIndexes == null && _indexFaults == null && _indexes != null &&
