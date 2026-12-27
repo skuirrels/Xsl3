@@ -2,12 +2,12 @@
 
 using System.Collections.Generic;
 using System.Globalization;
-using System.IO;
 using System.Linq;
 using System.Runtime.ExceptionServices;
 using System.Text;
 using System.Xml;
 using System.Xml.XPath;
+using MS.Internal.Xml.Cache;
 using Xsl3.Tree;
 using Xsl3.Xdm;
 
@@ -516,14 +516,14 @@ namespace Xsl3.XPath31.Functions
                 throw new XdmException("FOJS0004", "json-to-xml: validation needs a schema-aware processor");
             }
             JsonValue value = new JsonParser(text, o.Liberal, o.FallbackFor(c)).Parse();
-            var sb = new StringBuilder();
-            // (Carriage returns as references, so that reading the markup back keeps them.)
-            using (XmlWriter w = XmlWriter.Create(sb, new XmlWriterSettings { OmitXmlDeclaration = true, NewLineHandling = NewLineHandling.Entitize }))
+            // Build the XPath tree directly. The static base URI belongs to the document and every
+            // element, but the result has no document URI (F&O 3.1 §17.5.3).
+            string baseUri = c.StaticBaseUri ?? "";
+            var doc = new InternalXPathDocument { NoDocumentUri = true };
+            using (var writer = new XPathDocumentBuilder(doc, null, baseUri, InternalXPathDocument.LoadFlags.AtomizeNames))
             {
-                WriteJsonXml(w, value, null, o, root: true);
+                WriteJsonXml(writer, value, null, o, baseUri, root: true);
             }
-            // The result's base URI is the static base URI (F&O 3.1 §17.5.3).
-            var doc = new InternalXPathDocument(new XmlTextReader(c.StaticBaseUri ?? "", new StringReader(sb.ToString())), XmlSpace.Preserve) { NoDocumentUri = true };
             if (o.Validate)
             {
                 // Xsl3 (P6): validated against the schema for the XML representation of JSON (F&O 3.1 §17.5.3).
@@ -532,7 +532,7 @@ namespace Xsl3.XPath31.Functions
             return One(doc.CreateNavigator());
         }
 
-        private static void WriteJsonXml(XmlWriter w, JsonValue v, (string Value, string Raw)? key, JsonOptions o, bool root)
+        private static void WriteJsonXml(XPathDocumentBuilder w, JsonValue v, (string Value, string Raw)? key, JsonOptions o, string baseUri, bool root)
         {
             string name = v switch
             {
@@ -543,14 +543,16 @@ namespace Xsl3.XPath31.Functions
                 JsonBoolean => "boolean",
                 _ => "null",
             };
-            w.WriteStartElement(name, FnNamespace);
+            w.WriteStartElement("", name, FnNamespace, baseUri);
+            if (root) w.WriteNamespaceDeclaration("", FnNamespace);
             if (key is var (k, raw))
             {
                 string written = o.Escape ? raw : k;
-                w.WriteAttributeString("key", written);
+                // The raw tree builder does not check characters returned by a user fallback.
+                w.WriteAttributeString("", "key", "", XmlConvert.VerifyXmlChars(written));
                 if (o.Escape && written.Contains('\\'))
                 {
-                    w.WriteAttributeString("escaped-key", "true");
+                    w.WriteAttributeString("", "escaped-key", "", "true");
                 }
             }
             switch (v)
@@ -571,26 +573,27 @@ namespace Xsl3.XPath31.Functions
                                 continue;
                             }
                         }
-                        WriteJsonXml(w, member, (mk, mraw), o, root: false);
+                        WriteJsonXml(w, member, (mk, mraw), o, baseUri, root: false);
                     }
                     break;
                 }
                 case JsonArray array:
                     foreach (JsonValue member in array.Members)
                     {
-                        WriteJsonXml(w, member, null, o, root: false);
+                        WriteJsonXml(w, member, null, o, baseUri, root: false);
                     }
                     break;
                 case JsonString s:
                     if (o.Escape && s.Raw.Contains('\\'))
                     {
-                        w.WriteAttributeString("escaped", "true");
-                        w.WriteString(s.Raw);
+                        w.WriteAttributeString("", "escaped", "", "true");
                     }
+                    // Retain the node kind the XML reader reported for all-whitespace text.
+                    string text = XmlConvert.VerifyXmlChars(o.Escape ? s.Raw : s.Value);
+                    if (text.Length != 0 && XmlCharType.IsOnlyWhitespace(text))
+                        w.WriteWhitespace(text);
                     else
-                    {
-                        w.WriteString(o.Escape ? s.Raw : s.Value);
-                    }
+                        w.WriteString(text);
                     break;
                 case JsonNumber n:
                     w.WriteString(n.Lexical);
@@ -599,7 +602,8 @@ namespace Xsl3.XPath31.Functions
                     w.WriteString(b.Value ? "true" : "false");
                     break;
             }
-            w.WriteEndElement();
+            // Writing an empty JSON string used to force a full end tag in serialize().
+            w.WriteEndElement(allowShortcutTag: v is not JsonString);
         }
 
         // ---------------------------------------------------------------- xml-to-json
