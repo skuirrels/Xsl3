@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## [1.3.19](https://github.com/skuirrels/Xsl3/releases/tag/v1.3.19) — 2026-12-27
+
+- Visit attributes and children in one pass for `@*|node()`, including
+  elements with attributes but no children.
+- Reduce repeated namespace checks and attribute writer transitions in
+  `xsl:copy`. Short ASCII names take a shorter path through the UTF-8 writer.
+- See the [identity transform measurements](docs/performance.md) for the
+  comparison with 1.3.18 and stock .NET on macOS and Linux.
+
 ## [1.3.18](https://github.com/skuirrels/Xsl3/releases/tag/v1.3.18) — 2026-12-27
 
 - Fix JSON parsing of literal supplementary Unicode characters in keys and

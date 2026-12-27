@@ -1,5 +1,76 @@
 # Performance
 
+## Pre-parsed identity transforms in 1.3.19
+
+The XSLT 1.0 [identity stylesheet](../bench/corpus/xslt10/identity.xsl) copies
+each node and applies templates to `@*|node()`. On a childless element, the
+iterator used to return to the first attribute and walk back to the last
+one before reporting exhaustion. It now tracks whether it is visiting
+attributes or children and can stop immediately. A shallow copy can also
+write unqualified attributes directly through the duplicate-checking cache.
+The UTF-8 writer handles short ASCII names that fit in its current buffer
+without entering the general encoder.
+
+### Pre-parsed results
+
+The input is a reusable `XPathDocument` with whitespace preserved. Each
+measurement includes output serialization. Lower times are better. The
+target was at most 5% slower than stock .NET at each size on both hosts.
+
+| Host | Orders | Stock .NET ms | 1.3.18 ms | 1.3.19 ms | Change vs 1.3.18 | Winner |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| macOS | 2,200 | 1.861 | 2.087 | 1.904 | −8.8% | Tie with stock |
+| macOS | 10,000 | 8.916 | 9.714 | 8.141 | −16.2% | Mixed |
+| Linux | 2,200 | 2.800 | 2.843 | 2.515 | −11.5% | 1.3.19 |
+| Linux | 10,000 | 12.098 | 12.405 | 10.891 | −12.2% | 1.3.19 |
+
+A tie means the two lowest medians were within 5%. Mixed means the
+fastest engine varied by round outside that band. On Linux, 1.3.19 beat
+both alternatives in all six rounds at both sizes. Across both hosts,
+median managed allocations per transform were unchanged from 1.3.18 at
+662,072 and 2,910,104 bytes respectively. Stock allocated 2,200,488 and
+9,693,928 bytes. These figures measure cumulative allocations per call. Peak memory was outside this test.
+
+### Controls and method
+
+| Host and workload | Stock .NET ms | 1.3.18 ms | 1.3.19 ms | Change vs 1.3.18 | Winner |
+| --- | ---: | ---: | ---: | ---: | --- |
+| macOS · 2,200 identity including parsing | 6.859 | 5.283 | 5.632 | +6.6% | Mixed |
+| macOS · 10,000 identity including parsing | 32.122 | 28.715 | 27.226 | −5.2% | Mixed |
+| macOS · 10,000 pre-parsed key join | 8.407 | 7.124 | 5.757 | −19.2% | Mixed |
+| macOS · 2,200 string recursion including parsing | 4.962 | 5.154 | 3.948 | −23.4% | Mixed |
+| Linux · 2,200 identity including parsing | 7.296 | 7.439 | 7.071 | −4.9% | Tie |
+| Linux · 10,000 identity including parsing | 33.115 | 31.570 | 30.360 | −3.8% | Tie |
+| Linux · 10,000 pre-parsed key join | 11.406 | 7.847 | 7.648 | −2.5% | Tie |
+| Linux · 2,200 string recursion including parsing | 6.056 | 5.275 | 5.358 | +1.6% | Tie |
+
+The small parsing-inclusive case on macOS was slower in three rounds and
+faster in three. To check for a regression under variable host load, a
+second macOS comparison kept three separate processes warm and interleaved
+them in 12 rounds per workload. Each process ran at least 300 ms and 15
+calls per round, with all six engine orders used twice. The apparent
+slowdown did not repeat. At 2,200 orders, including parsing, the candidate
+took 4.933 ms versus 5.229 ms for 1.3.18 and won 11 of 12 rounds.
+At 10,000 orders it took 25.448 ms versus 27.283 ms. The key join and
+string recursion medians were both 4.8% lower than 1.3.18.
+
+With pre-parsed inputs in this second series, 1.3.19 beat both alternatives
+in all 12 rounds at both sizes. At 2,200 orders the medians were 1.521 ms
+for 1.3.19, 1.684 ms for 1.3.18 and 1.864 ms for stock. At 10,000 orders
+they were 6.766, 7.374 and 8.074 ms respectively.
+
+The [harness](https://github.com/skuirrels/Xsl3/tree/9c0df3d09840642026f07d914f5eb196fed0ffcf/eng/IdentityProbe)
+compared stock `System.Xml.Xsl.XslCompiledTransform`, 1.3.18 (`cd26bdb`)
+and the 1.3.19 runtime on macOS arm64 (.NET 10.0.14) and
+[Linux x64](https://github.com/skuirrels/Xsl3/actions/runs/52096902009)
+(.NET 10.0.16). Each host ran all six engine orders in separate processes,
+reversing workload order every other round. The two tables give medians of six
+process medians. Each workload warmed up for 1.1 seconds, then ran for at
+least 1.05 seconds and 15 calls. The stylesheet was compiled once outside
+timing. Parsing used an `XmlReader` over in-memory text. Timed transforms
+wrote to `Stream.Null`. Separate in-memory output captures before and after
+timing matched byte for byte across engines and hosts. Streaming was off.
+
 ## JSON and XML conversion in 1.3.18
 
 The parser shares one string for ordinary keys and values that need no
