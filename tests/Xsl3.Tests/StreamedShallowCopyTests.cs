@@ -99,6 +99,83 @@ public sealed class StreamedShallowCopyTests
     }
 
     [Fact]
+    public void RepeatedDepthChangesKeepSiblingHeadersAndTextIndependent()
+    {
+        const string group = "<section xmlns:p='urn:product' xml:lang='en'><p:item label='old' p:n='1'/>" +
+            "<item>before<![CDATA[<&]]><inner><deep xml:space='preserve'>  </deep></inner>after</item>" +
+            "<!--note--><?pi here?><empty/></section>" +
+            "<section xmlns:p='urn:other'><p:item/><item/><item attr='new'>end</item></section>";
+        string input = "<catalog>" + string.Concat(Enumerable.Repeat(group, 32)) + "</catalog>";
+        string rules = Rule("item", Mark) + Rule("p:item", Mark);
+        string expected = Run(rules, input, false);
+        Assert.Equal(expected, Run(rules, input, true));
+        Assert.Equal(expected, Run(rules, input, true, modern: false));
+    }
+
+    [Theory]
+    [InlineData("<![CDATA[]]>")]
+    [InlineData("  <![CDATA[content]]>")]
+    public void SkippedOrPromotedCopyTextDoesNotCaptureReaderMetadata(string content)
+    {
+        string xml = $"<catalog><item xml:lang='en'><start/>{content}</item><tail/></catalog>";
+        string rules = Rule("item", Mark);
+        var compiler = new XsltCompiler { Settings = new() { StreamedExecution = true } };
+        using var reader = new MetadataReader(xml) { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null };
+        using var output = new StringWriter();
+        compiler.Compile(new StringReader(Sheet(rules))).CreateTransformer().ApplyTemplates(reader, output);
+        Assert.Equal(Run(rules, xml, false), output.ToString());
+        Assert.True(reader.SawCData);
+        Assert.Equal(0, reader.TextMetadataReads);
+    }
+
+    private sealed class MetadataReader(string xml) : XmlTextReader(new StringReader(xml))
+    {
+        internal bool SawCData { get; private set; }
+        internal int TextMetadataReads { get; private set; }
+
+        public override bool Read()
+        {
+            bool read = base.Read();
+            SawCData |= NodeType == XmlNodeType.CDATA;
+            return read;
+        }
+
+        private string Observe(string value)
+        {
+            if (NodeType is XmlNodeType.Whitespace or XmlNodeType.SignificantWhitespace or XmlNodeType.CDATA or XmlNodeType.Text)
+                TextMetadataReads++;
+            return value;
+        }
+
+        public override string XmlLang => Observe(base.XmlLang);
+        public override string BaseURI => Observe(base.BaseURI);
+    }
+
+    [Fact]
+    public void CopyAllocationsDoNotIncludeANewFrameForEveryEvent()
+    {
+        var executable = new XsltCompiler { Settings = new() { StreamedExecution = true } }
+            .Compile(new StringReader(StreamingProbe.Stylesheet("identity")));
+        long Measure(int bytes)
+        {
+            using var source = new StreamingProbe.GeneratedInput(bytes);
+            using var reader = XmlReader.Create(source);
+            var transformer = executable.CreateTransformer();
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            transformer.ApplyTemplates(reader, Stream.Null);
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.Equal(bytes, source.ReadBytes);
+            return allocated;
+        }
+
+        Measure(64 * 1024);
+        // The fixed P7 fixture used about 16 allocated bytes per input byte
+        // with one frame per event. Allow ample headroom over the measured 3.5.
+        const int size = 1024 * 1024;
+        Assert.InRange(Measure(size), 1, 10L * size);
+    }
+
+    [Fact]
     public void InvalidAttributeNameKeepsCompilerDiagnostic()
     {
         string rules = Rule("item", "<xsl:attribute name=''>x</xsl:attribute>");

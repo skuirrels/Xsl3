@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.4.1](https://github.com/skuirrels/Xsl3/releases/tag/v1.4.1) — 2026-12-28
+
+- Reuse temporary XML nodes at each nesting depth during eligible streamed
+  shallow copies. The 100 MB identity and `xsl:source-document` workloads
+  allocated 78.6% fewer managed bytes per transform than 1.4.0.
+- Keep the existing public API, streaming defaults and fork buffer capacity.
+  See the [release notes](docs/releases/1.4.1.md) and [benchmarks](docs/performance.md#streaming-allocations-in-141).
+
 ## [1.4.0](https://github.com/skuirrels/Xsl3/releases/tag/v1.4.0) — 2026-12-28
 
 [Streaming release notes](docs/releases/1.4.0.md)

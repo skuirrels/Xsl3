@@ -17,8 +17,8 @@ internal sealed partial class StreamedDocument : IXPathNavigable, IDisposable
 {
     internal sealed class Node(long number, XPathNodeType kind, Node? parent) : IForkEvent
     {
-        internal readonly long Number = number;
-        internal readonly XPathNodeType Kind = kind;
+        internal long Number { get; private set; } = number;
+        internal XPathNodeType Kind { get; private set; } = kind;
         internal readonly Node? Parent = parent;
         internal Node? Original;
         internal readonly int Depth = parent == null ? -1 : parent.Depth + 1;
@@ -37,6 +37,37 @@ internal sealed partial class StreamedDocument : IXPathNavigable, IDisposable
         internal long FirstChild = -1, NextSibling = -1;
         internal ReplayBuffer? Replay;
         internal StreamedValueReplay.Value? ValueReplay;
+
+        // Only the private shallow-copy cursor sees these descendants. A slot
+        // always has the same parent slot, and is reused only after its subtree
+        // has closed. Slot zero is the caller's root and is never recycled.
+        internal static Node CopyChild(List<Node> frames, long number, XPathNodeType kind, Node parent)
+        {
+            int index = parent.Depth - frames[0].Depth + 1;
+            if (index == frames.Count)
+            {
+                var child = new Node(number, kind, parent);
+                frames.Add(child);
+                return child;
+            }
+            Node node = frames[index];
+            System.Diagnostics.Debug.Assert(node.Parent == parent && index > 0);
+            System.Diagnostics.Debug.Assert(node.Original == null && node.Replay == null && node.RuntimeFacts == null);
+            node.Number = number;
+            node.Kind = kind;
+            node.EmptyElement = node.Ended = node.ChildrenStarted = false;
+            node.FirstChild = -1;
+            return node;
+        }
+
+        internal void ReleaseCopyPayload()
+        {
+            LocalName = Namespace = Prefix = Text = BaseUri = Language = "";
+            Attributes = Array.Empty<Attribute>();
+            Namespaces = Array.Empty<Namespace>();
+            InScopeNamespaces = null;
+            Schema = null;
+        }
     }
 
     internal readonly record struct Attribute(string LocalName, string Namespace, string Prefix, string Value, IXmlSchemaInfo? Schema);
@@ -335,18 +366,18 @@ internal sealed partial class StreamedDocument : IXPathNavigable, IDisposable
         || type == XmlNodeType.SignificantWhitespace && _reader.XmlSpace == XmlSpace.Preserve
         || _space == XmlSpace.Preserve && _open.Count > 1;
 
-    private void ReadNext()
+    private void ReadNext(List<Node>? copyFrames = null)
     {
         if (_notifying) throw PositionError(); // observer rules cannot consume the reader recursively
         long previous = _number;
-        ReadNextCore();
+        ReadNextCore(copyFrames);
         if (_observer != null) ObserveCurrent(previous);
         if (_current.Number > previous) _capturing?.Add(_current);
         if (_valueReplays != null) ObserveValueReplays(_current.Number > previous);
         if (_consuming != 0 && _current.Number > previous) Consumed(_current);
     }
 
-    private void ReadNextCore()
+    private void ReadNextCore(List<Node>? copyFrames)
     {
         Check();
         if (Root.Ended) throw PositionError();
@@ -387,7 +418,7 @@ internal sealed partial class StreamedDocument : IXPathNavigable, IDisposable
                     break;
                 case XmlNodeType.Element:
                 {
-                    Node node = Child(XPathNodeType.Element);
+                    Node node = Child(XPathNodeType.Element, copyFrames);
                     node.LocalName = _reader.LocalName;
                     node.Namespace = _reader.NamespaceURI;
                     node.Prefix = _reader.Prefix;
@@ -451,7 +482,8 @@ internal sealed partial class StreamedDocument : IXPathNavigable, IDisposable
                         if (KeepText(type))
                         {
                             text ??= Child(type is XmlNodeType.Text or XmlNodeType.CDATA ? XPathNodeType.Text
-                                : type == XmlNodeType.SignificantWhitespace && _reader.XmlSpace == XmlSpace.Preserve ? XPathNodeType.SignificantWhitespace : XPathNodeType.Whitespace);
+                                : type == XmlNodeType.SignificantWhitespace && _reader.XmlSpace == XmlSpace.Preserve
+                                    ? XPathNodeType.SignificantWhitespace : XPathNodeType.Whitespace, copyFrames);
                             if (first.Length == 0) first = _reader.Value;
                             else (value ??= new StringBuilder(first)).Append(_reader.Value);
                             // Kind precedence is Text, then SignificantWhitespace, then Whitespace.
@@ -493,7 +525,7 @@ internal sealed partial class StreamedDocument : IXPathNavigable, IDisposable
                     return;
                 }
                 case XmlNodeType.Comment: case XmlNodeType.ProcessingInstruction:
-                    _current = Child(type == XmlNodeType.Comment ? XPathNodeType.Comment : XPathNodeType.ProcessingInstruction);
+                    _current = Child(type == XmlNodeType.Comment ? XPathNodeType.Comment : XPathNodeType.ProcessingInstruction, copyFrames);
                     _current.LocalName = type == XmlNodeType.ProcessingInstruction ? _reader.LocalName : "";
                     _current.Text = _reader.Value;
                     return;
@@ -504,13 +536,22 @@ internal sealed partial class StreamedDocument : IXPathNavigable, IDisposable
         }
     }
 
-    private Node Child(XPathNodeType kind)
+    private Node Child(XPathNodeType kind, List<Node>? copyFrames)
     {
         Node parent = _open[^1];
         Node? original = (_reader as ForkEventReader)?.Position;
         long number = original?.Number ?? _number + 1;
         _number = Math.Max(_number, number);
-        var node = new Node(number, kind, parent) { Original = original, BaseUri = _reader.BaseURI, Language = _reader.XmlLang };
+        Node node = copyFrames == null ? new Node(number, kind, parent) { Original = original }
+            : Node.CopyChild(copyFrames, number, kind, parent);
+        // The private copy cursor only emits the text value. A merged or
+        // suppressed text event may never become _current, so its slot must
+        // not capture metadata that would outlive the enclosing element.
+        if (copyFrames == null || !IsText(kind))
+        {
+            node.BaseUri = _reader.BaseURI;
+            node.Language = _reader.XmlLang;
+        }
         parent.ChildrenStarted = true;
         if (parent.FirstChild < 0) parent.FirstChild = node.Number;
         return node;
