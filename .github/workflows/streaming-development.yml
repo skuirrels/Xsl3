@@ -330,7 +330,9 @@ jobs:
           path: baseline-source
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
         with:
-          dotnet-version: 10.0.x
+          dotnet-version: |
+            8.0.x
+            10.0.x
       - name: Record source and reject mixed diagnostics
         env:
           MEMORY_DIAGNOSIS: ${{ inputs.memory_diagnosis }}
@@ -345,14 +347,25 @@ jobs:
           uname -a > artifacts/revision-host.txt
           lscpu >> artifacts/revision-host.txt
           if [ "$MEMORY_DIAGNOSIS" = true ] || [ "$ALLOCATION_COMPARISON" = true ] || [ "$CPU_PROFILE" = true ] || [ "$CAPACITY_COMPARISON" = true ]; then echo "Select only one diagnostic mode" >&2; exit 64; fi
-      - name: Build baseline consumer and candidate runtime
+      - name: Check .NET 8 and 10 threshold contracts
         run: |
-          dotnet build baseline-source/bench/Xsl3.Benchmarks -c Release -f net10.0 -m:1
-          dotnet build src/Xsl3 -c Release -f net10.0 -m:1
-      - name: Compare frozen runtime variants through the canonical consumer
-        env:
-          PYTHONDONTWRITEBYTECODE: '1'
-        run: python3 eng/compare-streaming-revisions.py --baseline-assembly baseline-source/bench/Xsl3.Benchmarks/bin/Release/net10.0/Xsl3.Benchmarks.dll --candidate-engine src/Xsl3/bin/Release/net10.0/Xsl3.dll --workloads identity accumulator merge fork source-document --output artifacts/p7-revisions
+          set -euo pipefail
+          test "$(uname -m)" = x86_64
+          test "$(git -C baseline-source rev-parse HEAD)" = 52e5483645153e255059519a8dec6d8bd3b2e43f
+          dotnet test tests/Xsl3.Tests -c Release --filter 'FullyQualifiedName~Fork|FullyQualifiedName~StreamTee|FullyQualifiedName~StreamedInitialModeTests' | tee artifacts/revision-tests.txt
+          for mode in 0 1; do
+            XSL3_STREAM_STRICT=$mode dotnet test tests/Xsl3.Tests -c Release --no-build --filter 'FullyQualifiedName~StreamingForkThresholdTests|FullyQualifiedName~StreamedInitialModeTests' | tee artifacts/revision-test-$mode.txt
+          done
+      - name: Build one temporary seekable-stream consumer at the release tag
+        working-directory: baseline-source
+        run: |
+          python3 ../prepare.py
+          dotnet build bench/Xsl3.Benchmarks -c Release -f net10.0 -m:1
+          git diff --exit-code -- src
+      - name: Paired seekable fork runs and identity control
+        run: |
+          set -euo pipefail
+          python3 -B measure.py artifacts/p7-revisions src/Xsl3/bin/Release/net10.0 | tee artifacts/revision-measurements.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
