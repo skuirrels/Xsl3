@@ -191,6 +191,44 @@ public class StreamedForkProjectionTests
         }
     }
 
+    private sealed class EndAnnotationReader(XmlReader reader) : XmlWrappingReader(reader)
+    {
+        public override IXmlSchemaInfo? SchemaInfo => NodeType == XmlNodeType.EndElement && LocalName == "value"
+            ? new XmlSchemaInfo { SchemaType = XmlSchemaType.GetBuiltInSimpleType(XmlTypeCode.Integer) } : null;
+    }
+
+    [Fact]
+    public void ProjectedOpeningKeepsItsOwnAnnotationAfterTheSourceHasClosedIt()
+    {
+        const string xml = "<doc><row><value>42</value></row><row id='next'/></doc>";
+        using var source = XmlReader.Create(new StringReader(xml));
+        using var reader = new EndAnnotationReader(source);
+        using var document = new StreamedDocument(reader);
+        using var fork = document.Fork((StreamedNavigator)document.CreateNavigator(), Projection());
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var closed = new ManualResetEventSlim();
+        fork.Run(new Action<StreamedNavigator, CancellationToken>[] {
+            (view, token) =>
+            {
+                Assert.Equal("42", view.Value);
+                closed.Set();
+            },
+            (view, token) =>
+            {
+                closed.Wait(token);
+                Assert.True(view.MoveToFirstChild());
+                Assert.True(view.MoveToFirstChild());
+                Assert.True(view.MoveToFirstChild());
+                Assert.Null(view.SchemaInfo?.SchemaType);
+                Assert.Equal("42", view.Value);
+                Assert.Equal(XmlTypeCode.Integer, view.SchemaInfo!.SchemaType!.TypeCode);
+                Assert.True(view.MoveToParent());
+                Assert.True(view.MoveToNext());
+                Assert.Equal("next", view.GetAttribute("id", ""));
+            },
+        }, 64, cancellation.Token);
+    }
+
     [Fact]
     public void CancellationIsCheckedWhileOmittedEventsAreBeingFiltered()
     {
@@ -238,6 +276,7 @@ public class StreamedForkProjectionTests
     [InlineData(7)]
     [InlineData(64)]
     [InlineData(256)]
+    [InlineData(512)]
     public void EarlyForkExitLeavesNestedDiscardForTheNextSourceDemand(int capacity)
     {
         const int children = 512;
@@ -375,7 +414,7 @@ public class StreamedForkProjectionTests
     {
         foreach (bool debug in new[] { false, true })
         foreach (int delivery in new[] { 0, 1, 2 })
-        foreach (int capacity in new[] { 1, 7, 64, 256, 4096 })
+        foreach (int capacity in new[] { 1, 7, 64, 256, 512, 4096 })
         {
 #if !NET10_0_OR_GREATER
             if (delivery == 2) continue;

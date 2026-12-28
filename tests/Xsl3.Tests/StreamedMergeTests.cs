@@ -190,6 +190,31 @@ public class StreamedMergeTests
         foreach (bool forward in new[] { false, true })
             Assert.Equal("<out><g key=\"11\" siblings=\"1\">1</g><g key=\"12\" siblings=\"1\">2</g></out>", Run(sheet, new Sources(docs), forward));
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void StreamedSnapshotsPreserveNestedContentAndAncestorScope(bool legacy)
+    {
+        string sheet = Sheet(Source("input", "'urn:input'", select: "batch/rows/row"),
+            "<g parent='{../@name}' count='{count(../*)}'><xsl:copy-of select='current-merge-group()'/></g>");
+        var documents = new Dictionary<string, string>
+        {
+            ["urn:input"] = """
+                <batch xmlns:p="urn:parent"><rows name="first">
+                  <row k="1"><p:child p:id="1"/>left<![CDATA[<&]]><!--a--><?note hello?>right</row>
+                  <row k="1" xmlns:p="urn:local"><p:child xmlns:a="urn:a" a:id="2"/></row>
+                  <row k="2"/><row k="3"><child xmlns="urn:d"><empty xmlns=""/></child></row>
+                </rows></batch>
+                """,
+        };
+        string expected = Run(sheet, new Sources(documents), false, legacy);
+        Assert.Contains("urn:local", expected);
+        Assert.Contains("<!--a-->", expected);
+        Assert.Contains("<?note hello?>", expected);
+        Assert.Equal(expected, Run(sheet, new Sources(documents), true, legacy));
+    }
+
     private sealed class TrackingStream(byte[] bytes) : MemoryStream(bytes)
     {
         internal bool Closed;

@@ -165,12 +165,12 @@ public class StreamabilityHarnessTests
     [InlineData("feature", "streaming", false, false)]
     [InlineData("feature", "streaming-fallback", true, false)]
     [InlineData("sweep_and_posture", "supports-sweep-and-posture-assessments", true, true)]
-    public void DevelopmentProfileDoesNotChangeNormalClaims(string type, string value, bool satisfied, bool expected)
+    public void StreamingProfileAddsOnlyTheAssessmentHook(string type, string value, bool satisfied, bool expected)
     {
         WithCase("<posture-and-sweep context-posture='striding'><xpath>a</xpath></posture-and-sweep>", "striding", "consuming", test =>
         {
             Assert.Equal(expected, Profile.Streaming.Applies(test));
-            Assert.Equal(!satisfied, Profile.Xslt30.Applies(test));
+            Assert.Equal(type == "feature" ? expected : !satisfied, Profile.Xslt30.Applies(test));
             Assert.Equal(type == "feature" && value == "streaming" && satisfied, Xslt30RunTests.Requires(test, "feature", "streaming"));
         }, $"<{type} value='{value}' satisfied='{satisfied.ToString().ToLowerInvariant()}'/>");
     }

@@ -59,6 +59,13 @@ namespace Xsl3.Runtime
         {
             using var consumption = node is Streaming.StreamedNavigator streamed && node.NodeType is XPathNodeType.Element or XPathNodeType.Root
                 ? streamed.BeginConsumption(replay: true, accumulators: true) : default;
+            if (!schemaAware && node is Streaming.StreamedNavigator { NodeType: XPathNodeType.Element } element &&
+                element.Document.SnapshotElement(element.PositionNode) is { } snapshot)
+            {
+                if (snapshot is Tree.CompactNavigator compactCopy)
+                    compactCopy.Document.UnparsedEntities = DocumentEntities(element.Document.CreateNavigator());
+                return snapshot;
+            }
             // The chain from the root down to the element that holds the node (or the node itself).
             var chain = new List<XPathNavigator>();
             XPathNavigator top = node.Clone();

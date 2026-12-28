@@ -1,6 +1,10 @@
 # Remaining scope: everything after P5
 
-> **Current handoff, 2026-11-05:** the owner resumed the full P7 objective: “continue with phase 7 until it's complete”.
+> **Streaming after 1.3.22**. See [qualification and measurements](p7-production-evidence.md)
+> and the [handoff](p7-handoff.md) for the development branch. The original requirements
+> remain in force. Earlier release and integration notes below describe historical revisions.
+
+> **Historical handoff, 2026-11-05:** the owner resumed the full P7 objective: “continue with phase 7 until it's complete”.
 > Phase A accounting shipped in 1.2.0, and extension review and further evidence shipped in 1.3.0.
 > [PR #33](https://github.com/skuirrels/Xsl3/pull/33) merged at `8582a5b`; the next implementation is
 > [S3-25 verifier coverage](p7-verifier-coverage.md). See [phase A](p7-phase-a.md) for remaining evidence gaps.
@@ -501,8 +505,8 @@ identical across packages (override-v-005, override-f-031).
 
 ### 7. Phase 7: streaming (§17; 6–12 person-months)
 
-**Current status:** full P7 has resumed on `feature/p7-completion`; use the
-[completion plan](p7-completion.md) for current runtime, qualification and delivery evidence.
+**Current status** is recorded in the [streaming handoff](p7-handoff.md).
+The [completion plan](p7-completion.md#requirements-and-evidence) retains the original gates.
 P7A shipped in 1.1.0; [P7B is complete](p7b-analysis-closeout.md#p7b-completion) with reviewed
 S1 1,000/0/0 and reviewed S2 155/0/0. Original raw profiles remain retained separately.
 The following progress entries are historical and do not claim streaming support.

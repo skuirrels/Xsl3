@@ -1,5 +1,16 @@
 # Performance
 
+## Streaming after 1.3.22
+
+The [Phase 7 measurements](plan/p7-production-evidence.md) compare parsing and
+transformation through the same public consumer. They include elapsed ranges,
+first output, full-process peak RSS, output hashes and reproduction instructions.
+Only the separate NativeAOT gate measures compliance with the strict memory budgets.
+[Linux 39d01f1](https://github.com/skuirrels/Xsl3/actions/runs/52211157270) passed
+all seven 100 MB median targets. In the separate EPYC comparison, fork took
+3,953 ms [2,695–3,990], down from 5,043 ms on the 1.3.22 streaming engine but above
+3,078 ms for tree. Measure your own fork workload on the intended deployment host.
+
 ## Large key joins in 1.3.22
 
 The [XSLT 3.0 key join](../bench/corpus/xslt30/micro/keys.xsl) indexes

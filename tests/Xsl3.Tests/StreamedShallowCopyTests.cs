@@ -1,0 +1,124 @@
+// Licensed under the MIT license. See LICENSE.TXT in the repository root.
+
+using System;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
+using System.Xml;
+using Xunit;
+
+namespace Xsl3.Tests;
+
+public sealed class StreamedShallowCopyTests
+{
+    private static string Sheet(string rules) => $$"""
+        <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:p="urn:product">
+          <xsl:mode streamable="yes" on-no-match="shallow-copy"/>
+          <xsl:output omit-xml-declaration="yes"/>
+          <xsl:template match="/"><xsl:apply-templates select="*"/></xsl:template>
+          {{rules}}
+        </xsl:stylesheet>
+        """;
+
+    private static string Rule(string match, string attributes, string mode = "#all") => $$"""
+        <xsl:template match="{{match}}" mode="{{mode}}">
+          <xsl:copy>
+            <xsl:copy-of select="@*"/>
+            {{attributes}}
+            <xsl:apply-templates mode="#current"/>
+          </xsl:copy>
+        </xsl:template>
+        """;
+
+    private const string Mark = "<xsl:attribute name='label'>updated</xsl:attribute>";
+
+    private static string Run(string rules, string xml, bool forward, bool modern = true, bool? savedPlan = null)
+    {
+        var settings = new XsltSettings { StreamedExecution = forward };
+        using var style = XmlReader.Create(new StringReader(Sheet(rules)));
+        using var source = XmlReader.Create(new StringReader(xml));
+        using var output = new StringWriter();
+        if (modern)
+            new XsltCompiler { Settings = settings }.Compile(style).CreateTransformer().ApplyTemplates(source, output);
+        else
+        {
+            var transform = new XslCompiledTransform();
+#if NET9_0_OR_GREATER
+            if (savedPlan.HasValue)
+            {
+                using var assembly = new MemoryStream();
+                transform.CompileToAssembly(style, settings, null, "FusedCopy", "Saved.Copy", assembly);
+                assembly.Position = 0;
+                using var pe = new PEReader(assembly);
+                var metadata = pe.GetMetadataReader();
+                Assert.Equal(savedPlan.Value, metadata.MemberReferences.Select(metadata.GetMemberReference)
+                    .Any(member => metadata.GetString(member.Name) == nameof(Runtime.XmlQueryOutput.StartStreamedCopy)));
+                transform.Load(Assembly.Load(assembly.ToArray()).GetType("Saved.Copy", true)!);
+            }
+            else
+#endif
+                transform.Load(style, settings, null);
+            transform.Transform(source, null, output);
+        }
+        return output.ToString();
+    }
+
+    [Theory]
+    [InlineData("<catalog a='0'><item/><item label='old' b='2'>pre<![CDATA[<&]]><!--note--><?pi a?><item/>post</item><tail/></catalog>")]
+    [InlineData("<catalog xmlns:p='urn:product'><p:item xml:id='  a  ' p:amount='2'><item xmlns='urn:other'/><item/></p:item></catalog>")]
+    [InlineData("<catalog xmlns='urn:product'><item xmlns=''><item xmlns='urn:product'/></item><item/></catalog>")]
+    [InlineData("<catalog><item a='1'/> &#xD; <item xml:space='preserve'>  </item></catalog>")]
+    public void NestedRulesAndNamespaceFixupMatchTreeOutput(string xml)
+    {
+        string rules = Rule("item", Mark) + Rule("p:item", Mark + "<xsl:attribute name='category'>stock</xsl:attribute>");
+        string expected = Run(rules, xml, false);
+        Assert.Contains("updated", expected);
+        Assert.Equal(expected, Run(rules, xml, true));
+        Assert.Equal(expected, Run(rules, xml, true, false));
+#if NET9_0_OR_GREATER
+        Assert.Equal(expected, Run(rules, xml, true, false, savedPlan: true));
+#endif
+    }
+
+    [Theory]
+    [InlineData("<xsl:template match='item[@active]'><active/></xsl:template>")]
+    [InlineData("<xsl:template match='@active'><xsl:attribute name='enabled'>true</xsl:attribute></xsl:template>")]
+    [InlineData("<xsl:template match='text()'>replacement</xsl:template>")]
+    [InlineData("<xsl:template match='item'><xsl:copy><xsl:copy-of select='@*'/><xsl:attribute name='dynamic' select='@active'/><xsl:apply-templates/></xsl:copy></xsl:template>")]
+    [InlineData("<xsl:template match='*' priority='-1'><wrapped><xsl:apply-templates/></wrapped></xsl:template>")]
+    public void OtherMatchesKeepFullDispatch(string rule)
+    {
+        const string xml = "<catalog><item active='y'>item</item><tail/></catalog>";
+        string expected = Run(rule, xml, false);
+        Assert.Equal(expected, Run(rule, xml, true));
+#if NET9_0_OR_GREATER
+        Assert.Equal(expected, Run(rule, xml, true, false, savedPlan: false));
+#endif
+    }
+
+    [Fact]
+    public void InvalidAttributeNameKeepsCompilerDiagnostic()
+    {
+        string rules = Rule("item", "<xsl:attribute name=''>x</xsl:attribute>");
+        XsltStaticError Diagnostic(bool forward) => Assert.Throws<XsltStaticException>(
+            () => Run(rules, "<doc><item/></doc>", forward)).Errors.First(e => !e.IsWarning);
+        var tree = Diagnostic(false);
+        var streamed = Diagnostic(true);
+        Assert.Contains("XTDE0850", tree.ToString());
+        Assert.True(tree.LineNumber > 0);
+        Assert.Equal((tree.Code, tree.Message, tree.LineNumber, tree.ColumnNumber),
+            (streamed.Code, streamed.Message, streamed.LineNumber, streamed.ColumnNumber));
+    }
+
+    [Fact]
+    public void CachedAttributesPreserveLastValueAndSiblingPosition()
+    {
+        const string xml = "<catalog><item label='before'/><item/><tail/></catalog>";
+        string rules = Rule("item", Mark + "<xsl:attribute name='label'>last</xsl:attribute>");
+        string expected = Run(rules, xml, false);
+        Assert.Contains("last", expected);
+        Assert.Equal(expected, Run(rules, xml, true));
+    }
+}

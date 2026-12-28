@@ -43,21 +43,18 @@ public sealed class Profile
             "dynamic_evaluation",
             // P6: schema-awareness (the runner turns on XsltSettings.SchemaAware, loads the environments' schemas and
             // validates their sources; docs/plan/p6-schema.md).
-            "schema_aware",
+            "schema_aware", "streaming",
         },
     };
 
     /// <summary>P6 (docs/plan/p6-schema.md): the 3.0 profile; XSL3_XSLT30_PROFILE=sa runs only the tests that need schema-awareness.</summary>
     public static Profile SchemaAware => Xslt30;
 
-    /// <summary>
-    /// P7 development profile only. Its transformation tests still run unstreamed; this must not be
-    /// used as the normal conformance profile or as evidence that streamed execution is implemented.
-    /// </summary>
+    /// <summary>The same processor features plus the posture and sweep test hook.</summary>
     public static Profile Streaming { get; } = new()
     {
         Specs = Xslt30.Specs,
-        Features = new HashSet<string>(Xslt30.Features, StringComparer.Ordinal) { "streaming" },
+        Features = Xslt30.Features,
         AssessPostureAndSweep = true,
     };
 

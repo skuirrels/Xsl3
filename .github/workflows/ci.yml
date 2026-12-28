@@ -95,11 +95,13 @@ jobs:
       - name: Unit tests
         run: dotnet test tests/Xsl3.Tests -c Release --no-build --logger trx --results-directory artifacts/test-results
 
-      - name: Experimental streaming opt-in with the process switch enabled
+      - name: Streaming selection with both process overrides
         if: matrix.os == 'ubuntu-latest'
-        env:
-          XSL3_STREAM_STRICT: "1"
-        run: dotnet test tests/Xsl3.Tests -c Release --no-build --filter "FullyQualifiedName~PublicStaticPolicyKeepsForwardExecutionOptIn|FullyQualifiedName~SavedPublicSelectionSurvivesOppositeLoaderSettings"
+        shell: bash
+        run: |
+          for mode in 0 1; do
+            XSL3_STREAM_STRICT="$mode" dotnet test tests/Xsl3.Tests -c Release --no-build --filter "FullyQualifiedName~StreamedInitialModeTests|FullyQualifiedName~FallbackOnlyGroundsTheRejectedSource"
+          done
 
       # P7H: the original assertion requires a Debug library as well as debug stylesheets.
       - name: Debug compiler source-line contracts
@@ -111,7 +113,7 @@ jobs:
       - name: Debug fork grouping and sorting retention contracts
         run: dotnet test tests/Xsl3.Tests -c Debug --no-build --filter "FullyQualifiedName~StreamedForkGroupRetentionTests" --logger trx --results-directory artifacts/test-results/debug-fork-groups
 
-      # Functional probe checks only. The approved absolute RSS gates remain separate and unmet.
+      # Functional probe checks only. The NativeAOT job enforces the absolute push budget.
       - name: Streaming process probe smoke
         if: matrix.os == 'ubuntu-latest'
         env:
@@ -366,8 +368,10 @@ jobs:
           bash eng/verify-attribute-identity.sh linux-x64 artifacts/debug-source-lines-release --bare-variable Release
           bash eng/verify-attribute-identity.sh linux-x64 artifacts/debug-source-lines-debug --bare-variable Debug
 
-      # Full P7 RSS/throughput acceptance is tracked in streaming-development.yml.
-      # P7A ships foundations with streaming unsupported (docs/plan/p7a-closeout.md).
+      # Reuse the same saved styles and probe. The full nightly matrix and
+      # throughput qualification also run in streaming-development.yml.
+      - name: Exact streaming memory gate (push)
+        run: python3 eng/streaming-gate.py --native artifacts/streaming-probe/bin/Xsl3.StreamingProbe.Native --bytes 209715200 --limit 20971520 --timeout-seconds 900 --output artifacts/streaming-probe-push
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -380,6 +384,7 @@ jobs:
             artifacts/streaming-probe-publish.log
             artifacts/streaming-probe-jit-guard.*
             artifacts/streaming-probe-smoke
+            artifacts/streaming-probe-push
             artifacts/attribute-identity
             artifacts/debug-source-lines-release
             artifacts/debug-source-lines-debug

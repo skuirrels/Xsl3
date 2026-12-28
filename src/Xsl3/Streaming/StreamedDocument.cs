@@ -15,7 +15,7 @@ namespace Xsl3.Streaming;
 /// <summary>One forward reader and its open ancestor stack, with subtree replay only for explicit grounding.</summary>
 internal sealed partial class StreamedDocument : IXPathNavigable, IDisposable
 {
-    internal sealed class Node(long number, XPathNodeType kind, Node? parent)
+    internal sealed class Node(long number, XPathNodeType kind, Node? parent) : IForkEvent
     {
         internal readonly long Number = number;
         internal readonly XPathNodeType Kind = kind;
@@ -283,6 +283,10 @@ internal sealed partial class StreamedDocument : IXPathNavigable, IDisposable
         using var values = valueConsumer?.PreserveValues(node);
         using (BeginConsumption(node))
         {
+            if (_reader is ForkEventReader fork && _current == node && node.Kind == XPathNodeType.Element &&
+                !_ready && _observer == null && _capturing == null && _valueReplays == null &&
+                _consumedHeaders == null && _consumptionMatches == null && _descendants == null)
+                return ReadForkString(node, fork);
             while (!node.Ended)
             {
                 ReadNext();
@@ -327,8 +331,8 @@ internal sealed partial class StreamedDocument : IXPathNavigable, IDisposable
     }
 
     private static bool IsText(XPathNodeType kind) => kind is XPathNodeType.Text or XPathNodeType.SignificantWhitespace or XPathNodeType.Whitespace;
-    private bool KeepText() => _reader.NodeType is XmlNodeType.Text or XmlNodeType.CDATA
-        || _reader.NodeType == XmlNodeType.SignificantWhitespace && _reader.XmlSpace == XmlSpace.Preserve
+    private bool KeepText(XmlNodeType type) => type is XmlNodeType.Text or XmlNodeType.CDATA
+        || type == XmlNodeType.SignificantWhitespace && _reader.XmlSpace == XmlSpace.Preserve
         || _space == XmlSpace.Preserve && _open.Count > 1;
 
     private void ReadNext()
@@ -375,7 +379,8 @@ internal sealed partial class StreamedDocument : IXPathNavigable, IDisposable
                 _current = Root;
                 return;
             }
-            switch (_reader.NodeType)
+            XmlNodeType type = _reader.NodeType;
+            switch (type)
             {
                 case XmlNodeType.DocumentType:
                     ReadDtdIdentity();
@@ -393,7 +398,7 @@ internal sealed partial class StreamedDocument : IXPathNavigable, IDisposable
                     Attribute[] attributes = headerAttributeCount == 0 ? Array.Empty<Attribute>() : new Attribute[headerAttributeCount];
                     int attributeCount = 0;
                     List<Namespace>? namespaces = null;
-                    if (_reader.MoveToFirstAttribute())
+                    if (headerAttributeCount != 0 && _reader.MoveToFirstAttribute())
                     {
                         do
                         {
@@ -443,27 +448,27 @@ internal sealed partial class StreamedDocument : IXPathNavigable, IDisposable
                     StringBuilder? value = null;
                     do
                     {
-                        if (KeepText())
+                        if (KeepText(type))
                         {
-                            text ??= Child(_reader.NodeType is XmlNodeType.Text or XmlNodeType.CDATA ? XPathNodeType.Text
-                                : _reader.NodeType == XmlNodeType.SignificantWhitespace && _reader.XmlSpace == XmlSpace.Preserve ? XPathNodeType.SignificantWhitespace : XPathNodeType.Whitespace);
+                            text ??= Child(type is XmlNodeType.Text or XmlNodeType.CDATA ? XPathNodeType.Text
+                                : type == XmlNodeType.SignificantWhitespace && _reader.XmlSpace == XmlSpace.Preserve ? XPathNodeType.SignificantWhitespace : XPathNodeType.Whitespace);
                             if (first.Length == 0) first = _reader.Value;
                             else (value ??= new StringBuilder(first)).Append(_reader.Value);
                             // Kind precedence is Text, then SignificantWhitespace, then Whitespace.
-                            if (_reader.NodeType is XmlNodeType.Text or XmlNodeType.CDATA && text.Kind != XPathNodeType.Text)
+                            if (type is XmlNodeType.Text or XmlNodeType.CDATA && text.Kind != XPathNodeType.Text)
                                 text = ReplaceTextKind(text, XPathNodeType.Text);
-                            else if (_reader.NodeType == XmlNodeType.SignificantWhitespace && _reader.XmlSpace == XmlSpace.Preserve && text.Kind == XPathNodeType.Whitespace)
+                            else if (type == XmlNodeType.SignificantWhitespace && _reader.XmlSpace == XmlSpace.Preserve && text.Kind == XPathNodeType.Whitespace)
                                 text = ReplaceTextKind(text, XPathNodeType.SignificantWhitespace);
                         }
                         _cancellation.ThrowIfCancellationRequested();
-                        _ready = _reader.Read();
-                        while (_ready && _reader.NodeType is XmlNodeType.EntityReference or XmlNodeType.EndEntity)
+                        while (_ready = _reader.Read())
                         {
-                            if (_reader.NodeType == XmlNodeType.EntityReference) _reader.ResolveEntity();
+                            type = _reader.NodeType;
+                            if (type is not (XmlNodeType.EntityReference or XmlNodeType.EndEntity)) break;
+                            if (type == XmlNodeType.EntityReference) _reader.ResolveEntity();
                             _cancellation.ThrowIfCancellationRequested();
-                            _ready = _reader.Read();
                         }
-                    } while (_ready && _reader.NodeType is XmlNodeType.Text or XmlNodeType.CDATA or XmlNodeType.SignificantWhitespace or XmlNodeType.Whitespace);
+                    } while (_ready && type is XmlNodeType.Text or XmlNodeType.CDATA or XmlNodeType.SignificantWhitespace or XmlNodeType.Whitespace);
                     if (text == null)
                     {
                         if (_ready) continue;
@@ -472,7 +477,7 @@ internal sealed partial class StreamedDocument : IXPathNavigable, IDisposable
                         return;
                     }
                     Node parent = text.Parent!;
-                    if (_ready && _reader.NodeType == XmlNodeType.EndElement) parent.Schema = Schema(_reader.SchemaInfo) ?? parent.Schema;
+                    if (_ready && type == XmlNodeType.EndElement) parent.Schema = Schema(_reader.SchemaInfo) ?? parent.Schema;
                     string content = value?.ToString() ?? first;
                     text.Text = parent.Schema?.SchemaType is XmlSchemaComplexType { ContentType: XmlSchemaContentType.ElementOnly }
                         && string.IsNullOrWhiteSpace(content) ? "" : Normalize(content, parent.Schema?.SchemaType);
@@ -488,8 +493,8 @@ internal sealed partial class StreamedDocument : IXPathNavigable, IDisposable
                     return;
                 }
                 case XmlNodeType.Comment: case XmlNodeType.ProcessingInstruction:
-                    _current = Child(_reader.NodeType == XmlNodeType.Comment ? XPathNodeType.Comment : XPathNodeType.ProcessingInstruction);
-                    _current.LocalName = _reader.NodeType == XmlNodeType.ProcessingInstruction ? _reader.LocalName : "";
+                    _current = Child(type == XmlNodeType.Comment ? XPathNodeType.Comment : XPathNodeType.ProcessingInstruction);
+                    _current.LocalName = type == XmlNodeType.ProcessingInstruction ? _reader.LocalName : "";
                     _current.Text = _reader.Value;
                     return;
                 case XmlNodeType.EntityReference:
@@ -502,7 +507,7 @@ internal sealed partial class StreamedDocument : IXPathNavigable, IDisposable
     private Node Child(XPathNodeType kind)
     {
         Node parent = _open[^1];
-        Node? original = (_reader as ForkEventReader)?.Current?.Header.Original;
+        Node? original = (_reader as ForkEventReader)?.Position;
         long number = original?.Number ?? _number + 1;
         _number = Math.Max(_number, number);
         var node = new Node(number, kind, parent) { Original = original, BaseUri = _reader.BaseURI, Language = _reader.XmlLang };

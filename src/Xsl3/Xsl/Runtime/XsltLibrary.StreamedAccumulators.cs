@@ -323,6 +323,7 @@ public sealed partial class XsltLibrary
         private XsltLibrary? _owner;
         private IList<XPathItem>? _items;
         private readonly StreamedDocument _document;
+        private readonly State? _single;
         private readonly Dictionary<string, State> _states = new(StringComparer.Ordinal);
         // Frame-owned values are ordinary short-lived objects, not dependent handles in a
         // document-wide weak table. Replay/copy provenance still determines their lifetime.
@@ -344,12 +345,19 @@ public sealed partial class XsltLibrary
                 if (!info.Streamable)
                     throw new XdmException("streaming-unimplemented", $"Accumulator {name} is not declared streamable")
                         { Name = new QName(StreamedDocument.ErrorNamespace, "streaming-unimplemented") };
-                _states.Add(name, new(name, info));
+                var state = new State(name, info);
+                _states.Add(name, state);
+                if (selected.Count == 1) _single = state;
             }
         }
 
         private Phase Values(StreamedDocument.Node node, string name)
         {
+            // Only the source thread evaluates rules. A single state's mapping
+            // never grows after installation. Its phases still publish under the
+            // gate to coordinate with readers registered by concurrent snapshots.
+            if (_single != null && node.ObserverValues is NodeValues single && ReferenceEquals(single.Owner, _valuesGate)
+                && single.TryGetValue(name, out var existing)) return existing;
             lock (_valuesGate)
             {
                 NodeValues values;
@@ -445,6 +453,16 @@ public sealed partial class XsltLibrary
 
         private void Visit(StreamedDocument.Node node, bool end)
         {
+            // Before a fresh header is exposed to templates or fork readers, an
+            // initialized end-only accumulator can install its unchanged start
+            // value without synchronizing twice or running user code.
+            if (!end && node.ObserverValues == null && _single is { HasStartRules: false, Fault: null, Current: { } current } stateOnly)
+            {
+                var values = new NodeValues(_valuesGate, _snapshotCodec);
+                values.Add(stateOnly.Name, new Phase { Before = current });
+                node.ObserverValues = values;
+                return;
+            }
             foreach (State state in _states.Values)
             {
                 if (state.Fault != null) continue;

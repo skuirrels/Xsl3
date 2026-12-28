@@ -3881,7 +3881,15 @@ namespace Xsl3.IlGen
             NestedVisitEnsureStack(ndCopy.Left);
             Debug.Assert(ndCopy.Left.XmlType!.IsNode);
 
-            _helper.Call(XmlILMethods.StartCopy);
+            // Xsl3 (P4): use the actual construction writer, including temporary result trees.
+            OptimizerPatterns patterns = OptimizerPatterns.Read(ndCopy);
+            if (patterns.MatchesPattern(OptimizerPatternName.StreamedShallowCopy))
+            {
+                _helper.LoadInteger((int)patterns.GetArgument(OptimizerPatternArgument.CopyPlan));
+                _helper.Call(XmlILMethods.StartStreamedCopy);
+            }
+            else
+                _helper.Call(XmlILMethods.StartCopy);
             _helper.Emit(OpCodes.Brfalse, lblSkipContent);
 
             // Recursively construct content

@@ -8,6 +8,7 @@ using System.Text;
 using System.Threading;
 using System.Xml;
 using System.Xml.Schema;
+using Xsl3.Streaming;
 using Xsl3.Xdm;
 using Xunit;
 
@@ -32,6 +33,82 @@ public class StreamedSourceDocumentTests
         string sheet = $"<xsl:stylesheet version='3.0' xmlns:xsl='{Xsl}' xmlns:xs='http://www.w3.org/2001/XMLSchema' {annotations}>{declarations}<xsl:output method='text'/>"
             + $"<xsl:template name='xsl:initial-template'>{body}</xsl:template></xsl:stylesheet>";
         return new XsltCompiler { Settings = new() { StreamedExecution = streamed, EnableDocumentFunction = documentFunctions, SchemaAware = schemaAware } }.Compile(new StringReader(sheet)).CreateTransformer();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [InlineData(null)]
+    public void FallbackOnlyGroundsTheRejectedSource(bool? forward)
+    {
+        const string sheet = """
+            <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+              <xsl:output method="text"/>
+              <xsl:template name="xsl:initial-template">
+                <xsl:source-document href="file:///stream/repeat.xml" streamable="yes">
+                  <xsl:value-of select="doc/a"/>
+                  <xsl:value-of select="doc/b"/>
+                </xsl:source-document>
+                <xsl:source-document href="file:///stream/once.xml" streamable="yes">
+                  <xsl:value-of select="doc/b"/>
+                </xsl:source-document>
+              </xsl:template>
+            </xsl:stylesheet>
+            """;
+        var settings = new XsltSettings { StreamedExecution = forward, EnableDocumentFunction = true };
+        Assert.Contains("XTSE3430", Assert.Throws<XsltStaticException>(() =>
+            new XsltCompiler { Settings = settings }.Compile(new StringReader(sheet))).Message);
+
+        settings.Streamability = XsltStreamabilityMode.Fallback;
+        var transform = new XsltCompiler { Settings = settings }.Compile(new StringReader(sheet)).CreateTransformer();
+        var resolver = new SourceResolver("<doc><a>one</a><b>two</b></doc>");
+        transform.DocumentResolver = resolver;
+        using var output = new StringWriter();
+        using var capture = new StreamingExecutionCapture();
+        transform.CallTemplate(null, output);
+        Assert.Equal("onetwotwo", output.ToString());
+        Assert.Equal(2, resolver.Streams.Count);
+        Assert.All(resolver.Streams, stream => Assert.True(stream.Closed));
+        var execution = Assert.Single(capture.Snapshot().Executions);
+        bool requested = forward ?? Environment.GetEnvironmentVariable("XSL3_STREAM_STRICT") == "1";
+        Assert.Equal(requested ? 1 : 0, Array.FindAll(execution.Sources, s =>
+            s.Kind == "SourceDocument" && s.ActualForward == true).Length);
+    }
+
+    [Fact]
+    public void FallbackShallowCopyPreservesSortInCurrentMode()
+    {
+        const string sheet = """
+            <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+              <xsl:mode name="copy" streamable="yes" on-no-match="shallow-copy"/>
+              <xsl:output omit-xml-declaration="yes"/>
+              <xsl:template match="item" mode="#all">
+                <xsl:copy>
+                  <xsl:copy-of select="@*"/>
+                  <xsl:attribute name="mark">x</xsl:attribute>
+                  <xsl:apply-templates mode="#current"><xsl:sort select="name()"/></xsl:apply-templates>
+                </xsl:copy>
+              </xsl:template>
+              <xsl:template name="xsl:initial-template">
+                <xsl:source-document href="file:///stream/input.xml" streamable="yes">
+                  <xsl:apply-templates select="*" mode="copy"/>
+                </xsl:source-document>
+              </xsl:template>
+            </xsl:stylesheet>
+            """;
+        string Sorted(bool forward)
+        {
+            var settings = new XsltSettings { StreamedExecution = forward, Streamability = XsltStreamabilityMode.Fallback, EnableDocumentFunction = true };
+            var transform = new XsltCompiler { Settings = settings }.Compile(new StringReader(sheet)).CreateTransformer();
+            transform.DocumentResolver = new SourceResolver("<r><item><z/><a/></item></r>");
+            using var output = new StringWriter();
+            transform.CallTemplate(null, output);
+            return output.ToString();
+        }
+        string expected = Sorted(false);
+        Assert.Contains("<a", expected);
+        Assert.True(expected.IndexOf("<a", StringComparison.Ordinal) < expected.IndexOf("<z", StringComparison.Ordinal));
+        Assert.Equal(expected, Sorted(true));
     }
 
     private static string Source(string body, string attributes = "", string href = "file:///stream/input.xml", bool streamable = true) =>

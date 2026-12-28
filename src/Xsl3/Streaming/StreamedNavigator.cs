@@ -23,6 +23,7 @@ internal sealed class StreamedNavigator : XPathNavigator
     private bool Content => _attribute < 0 && _namespace < 0;
     internal StreamedDocument Document => _document;
     internal StreamedDocument.Node PositionNode => _node;
+    internal void SetCopyPosition(StreamedDocument.Node node) => Position(node);
     internal StreamedNavigator AtHeaderAttribute(int index)
     {
         if (index < -1 || index >= _node.Attributes.Length) throw new ArgumentOutOfRangeException(nameof(index));

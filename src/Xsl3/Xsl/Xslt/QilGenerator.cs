@@ -3359,14 +3359,21 @@ namespace Xsl3.Xslt
                         _f.Sequence()
                     )
                 );
+                QilNode? shallowCopy = null;
                 if (IsV2 && _compiler.ModeDecls.TryGetValue(mode, out ModeDecl? modeDecl) && modeDecl.OnNoMatch != "text-only-copy")
                 {
                     // Xsl3: the built-in template rules of xsl:mode on-no-match (XSLT 3.0 §6.7).
-                    builtinTemplates = BuiltinRules31(modeDecl.OnNoMatch, current, mode, PassedParams31(actualArgs));
+                    builtinTemplates = BuiltinRules31(modeDecl.OnNoMatch, current, mode, PassedParams31(actualArgs), out shallowCopy);
                 }
 
                 // 3.2 Stylesheet templates
                 _matcherBuilder.CollectPatterns(sheet, mode, nextMatchBelow, _belowMatch31);
+                // Xsl3 (P4): a partial matcher for imports/next-match cannot prove descendant dispatch.
+                if (shallowCopy != null && StreamedCompilation31 && !IsDebug && !_compiler.Settings.SchemaAware &&
+                    !_compiler.Settings.EnableTracing && _compiler.Settings.MaxRecursionDepth == 0 &&
+                    sheet == _compiler.Root && nextMatchBelow == null && _belowMatch31 == null &&
+                    _compiler.ModeDecls[mode].Typed == "unspecified")
+                    ShallowCopyAnalysis.Annotate(shallowCopy, mode, _matcherBuilder.CollectedPatterns, _compiler);
                 applyFunction.Definition = _matcherBuilder.BuildMatcher(current, actualArgs, /*otherwise:*/builtinTemplates,
                     IsV2 && _compiler.ModeDecls.TryGetValue(mode, out ModeDecl? multiple) && multiple.OnMultipleMatch == "fail");
                 bool schemaAware = _compiler.Settings.SchemaAware;

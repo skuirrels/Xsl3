@@ -1,6 +1,10 @@
 # P7: streaming
 
-> **Current handoff, 2026-11-06:** the full objective remains active: “continue with phase 7 until it's complete”.
+> **Streaming after 1.3.22**. See [qualification and measurements](p7-production-evidence.md)
+> and the [handoff](p7-handoff.md) for the development branch. The original requirements
+> remain in force. Earlier release and integration notes below describe historical revisions.
+
+> **Historical handoff, 2026-11-06:** the full objective remains active: “continue with phase 7 until it's complete”.
 > Integrated candidate `6c24a92` in draft PR #40 passes all four hosted CI jobs. The
 > [current evidence review](p7-integrated-evidence-review.md) reconciles S1/S2, strict inventories and S3–S6
 > contracts, including actual Debug verifier coverage. A test-only S4-29 dispatch-position addition passes locally.

@@ -33,6 +33,43 @@ public class StreamTeeTests
     private static void Blocked(StreamTee<Event> tee) =>
         Assert.True(SpinWait.SpinUntil(() => tee.WaitingReaders != 0, Deadline), "No tee reader reached backpressure");
 
+    [Theory]
+    [InlineData(3)]
+    [InlineData(16)]
+    public void ConcurrentReadersReleaseFullAndPartialBatchesAcrossWraparound(int capacity)
+    {
+        int next = 0;
+        int limit = capacity * 1000;
+        using var watchdog = new CancellationTokenSource(Deadline);
+        using var tee = new StreamTee<Event>(buffer =>
+        {
+            int count = Math.Min(buffer.Length, limit - next);
+            for (int i = 0; i < count; i++) buffer.Span[i] = new Event(next++);
+            return new(count, next == limit);
+        }, 2, capacity, watchdog.Token);
+        var errors = new ConcurrentQueue<Exception>();
+        Thread Read(int index) => Start(() =>
+        {
+            using var reader = tee.GetReader(index);
+            for (int n = 0; n < limit; n++)
+            {
+                if (index == 0 && n % 3 == 0 && n + 1 < limit)
+                {
+                    int target = ++n;
+                    Assert.Equal(target, reader.ReadUntilImmutable(item => item.Number == target)!.Number);
+                }
+                else Assert.Equal(n, reader.Read()!.Number);
+            }
+            Assert.Null(reader.Read());
+        }, errors);
+        Thread first = Read(0), second = Read(1);
+        Join(first);
+        Join(second);
+        Assert.Empty(errors);
+        Assert.Equal(0, tee.BufferedCount);
+        Assert.InRange(tee.HighWaterMark, 1, capacity);
+    }
+
     [Fact]
     public void ReadersReceiveTheSameOrderedEventsAndReadTheSourceOnlyOnce()
     {
@@ -439,6 +476,7 @@ public class StreamTeeTests
     [InlineData(4)]
     [InlineData(7)]
     [InlineData(256)]
+    [InlineData(512)]
     [InlineData(4096)]
     public void CallerOwnedSourceDoesNotReadAheadAfterBufferedRequestsComplete(int capacity)
     {

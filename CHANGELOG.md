@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+[Streaming release notes](docs/releases/streaming.md)
+
+- Stream eligible XML input by default for newly compiled streamable
+  stylesheets under Strict. Both public APIs support the tree override
+  `StreamedExecution = false`. See the [migration guide](docs/migration.md#streaming-after-1322).
+- Honour Fallback for a non-streamable source document even with a forward
+  override. Eligible sibling sources can still stream.
+- Accelerate streaming for simple shallow-copy modes and
+  untyped element snapshots, including merge inputs. Projected forks can
+  start consuming events while the caller finishes a requested batch.
+  End-only accumulators take fewer locks on fresh input nodes.
+- Increase the default fork input capacity from 64 to 512 logical events.
+  Set `XsltSettings.StreamingBufferCapacity` to retain a smaller bound.
+  Existing saved stylesheets keep their compiled setting.
+
 ## [1.3.22](https://github.com/skuirrels/Xsl3/releases/tag/v1.3.22) — 2026-12-28
 
 - Use the ordered index result directly for a single key definition
