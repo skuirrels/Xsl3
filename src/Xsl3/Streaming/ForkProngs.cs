@@ -105,7 +105,7 @@ internal static class ForkProngs
             {
                 return new StreamTee<T>.Batch(batch.Count, true, ExceptionDispatchInfo.Capture(error));
             }
-        }, bodies.Count, capacity, cancellation, productionCaller: caller);
+        }, bodies.Count, capacity, cancellation, productionCaller: caller, separateReaders: true);
         RunProngs(tee, bodies, cancellation, caller);
     }
 

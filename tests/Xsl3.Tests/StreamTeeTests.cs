@@ -70,6 +70,68 @@ public class StreamTeeTests
         Assert.InRange(tee.HighWaterMark, 1, capacity);
     }
 
+    [Theory]
+    [InlineData(1, 0)]
+    [InlineData(7, 1)]
+    [InlineData(64, 0)]
+    [InlineData(512, 1)]
+    public void ProjectedPairPreservesSharedEventsAcrossWrapsAndEarlyExit(int capacity, int early)
+    {
+        int next = 0, limit = 50 * capacity + 17;
+        var events = new Event[limit];
+        using var watchdog = new CancellationTokenSource(Deadline);
+        Action<StreamTee<Event>.Reader, CancellationToken> Read(int index) => (reader, _) =>
+        {
+            using var window = reader.OpenWindow();
+            int count = index == early ? limit / 3 : limit;
+            for (int n = 0; n < count; n++)
+            {
+                Event? item;
+                if (index == 1 && n + 3 < count)
+                {
+                    n += 3;
+                    item = window.ReadUntilImmutable(e => e.Number == n);
+                }
+                else item = window.Read();
+                Assert.Equal(n, item!.Number);
+                Assert.Same(events[n], item);
+            }
+            if (index != early) Assert.Null(window.Read());
+        };
+
+        ForkProngs.RunSource<Event>((ref ForkProngs.SourceBatch<Event> batch) =>
+        {
+            while (next < limit && batch.TryScan())
+            {
+                events[next] = new Event(next);
+                batch.Append(events[next++]);
+            }
+            return next == limit;
+        }, [Read(0), Read(1)], capacity, watchdog.Token);
+        Assert.Equal(limit, next);
+    }
+
+    [Fact]
+    public void ProjectedPairReleasesConsumedPayloadBeforeAnotherRequest()
+    {
+        using var caller = new ForkCaller(default);
+        using var tee = new StreamTee<Event>(buffer =>
+        {
+            buffer.Span[0] = new Event(0);
+            buffer.Span[1] = new Event(1);
+            return new(2, false);
+        }, 2, 2, productionCaller: caller, separateReaders: true);
+        WeakReference<Event> first = Consume(tee);
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+        Assert.False(first.TryGetTarget(out _));
+        Assert.False(tee.ProduceRequested());
+        Assert.Equal(1, tee.BufferedCount);
+        Assert.Same(tee.GetReader(0).Read(), tee.GetReader(1).Read());
+        Assert.Equal(0, tee.BufferedCount);
+    }
+
     [Fact]
     public void ReadersReceiveTheSameOrderedEventsAndReadTheSourceOnlyOnce()
     {
@@ -387,9 +449,11 @@ public class StreamTeeTests
     }
 
     [Theory]
-    [InlineData(1)]
-    [InlineData(7)]
-    public void CallerOwnedProductionWaitsForDemandAndPublishesThePrefixBeforeFailure(int capacity)
+    [InlineData(1, false)]
+    [InlineData(7, false)]
+    [InlineData(1, true)]
+    [InlineData(7, true)]
+    public void CallerOwnedProductionWaitsForDemandAndPublishesThePrefixBeforeFailure(int capacity, bool separate)
     {
         using var cancellation = new CancellationTokenSource(Deadline);
         using var caller = new ForkCaller(cancellation.Token);
@@ -400,7 +464,7 @@ public class StreamTeeTests
             int count = Math.Min(destination.Length, 3 - next);
             for (int i = 0; i < count; i++) destination.Span[i] = new(++next);
             return new(count, next == 3, next == 3 ? ExceptionDispatchInfo.Capture(failure) : null);
-        }, 2, capacity, cancellation.Token, productionCaller: caller);
+        }, 2, capacity, cancellation.Token, productionCaller: caller, separateReaders: separate);
         Assert.False(tee.ProduceRequested());
         Assert.Equal(0, next);
         caller.Start(2);

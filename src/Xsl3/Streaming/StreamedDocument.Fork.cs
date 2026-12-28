@@ -325,7 +325,7 @@ internal sealed partial class StreamedDocument
 
     private StreamedDocument(StreamedDocument source, ForkHeader[] headers, StreamTee<IForkEvent>.Reader input, CancellationToken cancellation)
     {
-        _reader = new ForkEventReader(headers[^1], input);
+        _reader = new ForkEventReader(headers[^1], input, input.OpenWindow());
         _ownsReader = true;
         _space = source._space;
         _cancellation = cancellation;
@@ -403,7 +403,7 @@ internal sealed partial class StreamedDocument
     }
 
     /// <summary>Projects logical events into the existing streamed document parser without serializing XML.</summary>
-    private sealed class ForkEventReader(ForkHeader boundary, StreamTee<IForkEvent>.Reader input) : XmlReader
+    private sealed class ForkEventReader(ForkHeader boundary, StreamTee<IForkEvent>.Reader reader, StreamTee<IForkEvent>.Window input) : XmlReader
     {
         private readonly NameTable _names = new();
         private ReadState _state;
@@ -585,7 +585,7 @@ internal sealed partial class StreamedDocument
         public override void ResolveEntity() => throw new InvalidOperationException("Logical fork events contain no entity references");
         public override void Close()
         {
-            _state = ReadState.Closed; Position = _boundary.Original; _captured = null; input.Dispose();
+            _state = ReadState.Closed; Position = _boundary.Original; _captured = null; input.Dispose(); reader.Dispose();
         }
     }
 }
