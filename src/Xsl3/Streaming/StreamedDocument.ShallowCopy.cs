@@ -22,9 +22,15 @@ internal sealed partial class StreamedDocument
         var cursor = new StreamedNavigator(this, root);
         output.StartCopy(cursor);
         CopyAttributes(cursor, output, null);
+        var frames = new List<Node> { root };
         while (!root.Ended)
         {
-            ReadNext();
+            // The parser only needs the previous event's structural flags
+            // after emission. Do not retain large text or attribute payloads
+            // in idle slots when returning to a shallower depth.
+            if (_current != root && (_current.Kind != XPathNodeType.Element || _current.Ended))
+                _current.ReleaseCopyPayload();
+            ReadNext(frames);
             Node node = _current;
             if (IsText(node.Kind))
             {
