@@ -58,6 +58,24 @@ public class StreamedAccumulatorTests
                 Run(sheet, "<doc><row/><row/></doc>", forward, legacy));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void EndOnlyRulesPreserveInitialAndNestedValuesAcrossSiblings(bool legacy)
+    {
+        string sheet = Sheet("""
+            <out><xsl:for-each select="row"><r before="{accumulator-before('n')}" after="{accumulator-after('n')}"/></xsl:for-each></out>
+            """, """
+            <xsl:accumulator name="n" as="xs:integer" initial-value="7" streamable="yes">
+              <xsl:accumulator-rule match="row" phase="end" select="$value + xs:integer(@n)"/>
+            </xsl:accumulator>
+            """);
+        const string input = "<doc><row n='3'><row n='2'/></row><row n='4'/></doc>";
+        string expected = Run(sheet, input, false, legacy);
+        Assert.Equal("""<out><r before="7" after="12"/><r before="12" after="16"/></out>""", expected);
+        Assert.Equal(expected, Run(sheet, input, true, legacy));
+    }
+
     [Fact]
     public void AfterAnAncestorCanFinishItsRemainingChildren()
     {

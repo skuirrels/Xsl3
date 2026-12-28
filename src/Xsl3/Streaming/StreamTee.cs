@@ -85,7 +85,7 @@ internal sealed class StreamTee<T> : IDisposable where T : class
     private int Slot(long position) => _slotMask >= 0 ? (int)position & _slotMask : (int)(position % _events.Length);
 
     internal Reader GetReader(int index) => _readers[index];
-    internal int BufferedCount { get { lock (_gate) return (int)(_next - _first); } }
+    internal int BufferedCount { get { lock (_gate) { ReleaseHead(); return (int)(_next - _first); } } }
     internal int HighWaterMark { get { lock (_gate) return _highWaterMark; } }
     internal int WaitingReaders { get { lock (_gate) return _waiting; } }
     internal int ActiveReaders => Volatile.Read(ref _active);
@@ -119,14 +119,25 @@ internal sealed class StreamTee<T> : IDisposable where T : class
             T? result = Volatile.Read(ref _events[slot]);
             if (result != null && Interlocked.CompareExchange(ref _positions[reader].Value, position + 1, position) == position)
             {
-                if (Interlocked.Decrement(ref _remaining[slot]) == 0)
-                    lock (_gate) ReleaseHead();
+                if (ReleaseSlot(position)) lock (_gate) ReleaseHead();
                 item = result;
                 return true;
             }
         }
         item = null;
         return false;
+    }
+
+    // A null slot marks a released epoch. Only the last consumer may clear it.
+    // Taking the monitor is necessary only when a full ring can become writable.
+    // Pair the exchange with Publish's exchange and rescan so neither side can
+    // miss the transition between publishing the final slot and freeing the first.
+    private bool ReleaseSlot(long position)
+    {
+        int slot = Slot(position);
+        if (Interlocked.Decrement(ref _remaining[slot]) != 0) return false;
+        Interlocked.Exchange(ref _events[slot], null);
+        return Volatile.Read(ref _next) - position == _events.Length;
     }
 
     private T? ReadImmutable(int reader, Predicate<T> stop)
@@ -171,7 +182,7 @@ internal sealed class StreamTee<T> : IDisposable where T : class
         // range has been released. Neither an alias nor detachment can free it early.
         bool released = false;
         for (long position = start; position < end; position++)
-            if (Interlocked.Decrement(ref _remaining[Slot(position)]) == 0) released = true;
+            released |= ReleaseSlot(position);
         if (released) lock (_gate) ReleaseHead();
         return true;
     }
@@ -202,7 +213,7 @@ internal sealed class StreamTee<T> : IDisposable where T : class
                                 continue;
                             }
                             position++;
-                            Interlocked.Decrement(ref _remaining[slot]);
+                            ReleaseSlot(position - 1);
                             if (stop == null || stop(result)) return result;
                             _cancellation.ThrowIfCancellationRequested();
                         } while (position < _next);
@@ -216,6 +227,7 @@ internal sealed class StreamTee<T> : IDisposable where T : class
                 }
                 _fault?.Throw();
                 if (_complete) return null;
+                ReleaseHead();
                 if (_producing && _producerThread == Environment.CurrentManagedThreadId)
                     throw new InvalidOperationException("A stream tee source cannot recursively request its own input");
                 if (_productionCaller != null && !_productionCaller.IsCurrentThread)
@@ -288,6 +300,7 @@ internal sealed class StreamTee<T> : IDisposable where T : class
         int available;
         lock (_gate)
         {
+            ReleaseHead();
             if (!_productionRequested || _producing || _complete || _disposed || _active == 0
                 || _cancellation.IsCancellationRequested || _next - _first == _events.Length) return false;
             // An empty scan has not satisfied a waiting read. A detached
@@ -345,8 +358,9 @@ internal sealed class StreamTee<T> : IDisposable where T : class
             _remaining[slot] = _active;
             next++;
         }
-        // Release publication follows initialization of every payload/count.
-        Volatile.Write(ref _next, next);
+        // Full fence before checking for concurrently reclaimed space.
+        Interlocked.Exchange(ref _next, next);
+        ReleaseHead();
         _highWaterMark = Math.Max(_highWaterMark, (int)(_next - _first));
     }
 
@@ -407,8 +421,7 @@ internal sealed class StreamTee<T> : IDisposable where T : class
         while (_first < _next)
         {
             int slot = Slot(_first);
-            if (Volatile.Read(ref _remaining[slot]) != 0) break;
-            _events[slot] = null;
+            if (Volatile.Read(ref _events[slot]) != null) break;
             _first++;
         }
         if (first != _first)
@@ -427,7 +440,7 @@ internal sealed class StreamTee<T> : IDisposable where T : class
             long position = Interlocked.Exchange(ref _positions[reader].Value, -1);
             if (position < 0) return;
             Volatile.Write(ref _active, _active - 1);
-            for (; position < _next; position++) Interlocked.Decrement(ref _remaining[Slot(position)]);
+            for (; position < _next; position++) ReleaseSlot(position);
             ReleaseHead();
             Monitor.PulseAll(_gate);
         }

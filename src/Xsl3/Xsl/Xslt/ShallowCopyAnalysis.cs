@@ -1,7 +1,6 @@
 // Licensed under the MIT license. See LICENSE.TXT in the repository root.
 
 using System.Collections.Generic;
-using System.Xml;
 using Xsl3.IlGen;
 using Xsl3.Qil;
 using Xsl3.XPath31;
@@ -34,8 +33,7 @@ internal static class ShallowCopyAnalysis
                 if (body[i] is not NodeCtor { NodeType: XslNodeType.Attribute, NsAvt: null, Content: [Text text] } attribute ||
                     !Plain(attribute) || attribute.V2 is { Select: not null } or { Separator: not null } || attribute.NameAvt == "xmlns" ||
                     text.Select is not string value || value.Contains('{') || value.Contains('}')) return;
-                try { XmlConvert.VerifyNCName(attribute.NameAvt); }
-                catch (XmlException) { return; }
+                if (!Xdm.Casting.IsNCName(attribute.NameAvt)) return;
                 rules.Add(name.LocalName);
                 rules.Add(name.NamespaceUri);
                 rules.Add(attribute.NameAvt);

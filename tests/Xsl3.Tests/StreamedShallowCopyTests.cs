@@ -99,6 +99,20 @@ public sealed class StreamedShallowCopyTests
     }
 
     [Fact]
+    public void InvalidAttributeNameKeepsCompilerDiagnostic()
+    {
+        string rules = Rule("item", "<xsl:attribute name=''>x</xsl:attribute>");
+        XsltStaticError Diagnostic(bool forward) => Assert.Throws<XsltStaticException>(
+            () => Run(rules, "<doc><item/></doc>", forward)).Errors.First(e => !e.IsWarning);
+        var tree = Diagnostic(false);
+        var streamed = Diagnostic(true);
+        Assert.Contains("XTDE0850", tree.ToString());
+        Assert.True(tree.LineNumber > 0);
+        Assert.Equal((tree.Code, tree.Message, tree.LineNumber, tree.ColumnNumber),
+            (streamed.Code, streamed.Message, streamed.LineNumber, streamed.ColumnNumber));
+    }
+
+    [Fact]
     public void CachedAttributesPreserveLastValueAndSiblingPosition()
     {
         const string xml = "<catalog><item label='before'/><item/><tail/></catalog>";
