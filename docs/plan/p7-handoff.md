@@ -3,8 +3,9 @@
 ## 1.4.1 streaming allocations
 
 The [shallow-copy measurements](../performance.md#streaming-allocations-in-141)
-compare the 1.4.0 runtime with `f03966a`. All 32 memory checks and seven
-throughput targets passed on the [original Linux x64 gates](https://github.com/skuirrels/Xsl3/actions/runs/52347698949).
+compare the 1.4.0 runtime with `0785f5a`, including the review fix for
+metadata retention in skipped or merged text. See [PR #79](https://github.com/skuirrels/Xsl3/pull/79)
+for qualification results from the original Linux x64 gates.
 The separate fork size threshold is excluded. Fork timing remains host-dependent.
 
 ## 1.4.0 qualification complete

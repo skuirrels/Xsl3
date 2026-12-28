@@ -3,7 +3,7 @@
 ## Streaming allocations in 1.4.1
 
 Compared with [1.4.0](https://github.com/skuirrels/Xsl3/tree/v1.4.0),
-[the new runtime](https://github.com/skuirrels/Xsl3/commit/f03966ae6d493ade8fb8691b28c7f1315f02eb6e)
+[the new runtime](https://github.com/skuirrels/Xsl3/commit/0785f5ab9472a98131216eb0f62de84902039063)
 reuses a private XML node at each nesting depth during eligible shallow copies.
 The identity fixture copies rows and adds an attribute. The second fixture
 does the same through `xsl:source-document`. The following medians cover six
@@ -12,21 +12,22 @@ shows 1.4.0 followed by 1.4.1.
 
 | Host | Workload | Managed MiB allocated | Peak RSS MiB | Gen 0 collections | GC pause ms | Elapsed ms | Lower allocation |
 |---|---|---:|---:|---:|---:|---:|---|
-| macOS | Identity | 1,552.42 → 331.72 | 87.47 → 87.38 | 194 → 41 | 8.32 → 2.70 | 1,570 → 1,524 | 1.4.1 |
-| macOS | Source document | 1,552.46 → 331.76 | 87.78 → 87.62 | 194 → 41 | 8.92 → 2.43 | 1,557 → 1,498 | 1.4.1 |
-| Linux VM | Identity | 1,552.42 → 331.72 | 68.09 → 68.24 | 389 → 83 | 9.75 → 2.88 | 1,634 → 1,576 | 1.4.1 |
-| Linux VM | Source document | 1,552.46 → 331.76 | 68.74 → 68.81 | 389 → 83 | 9.67 → 2.69 | 1,651 → 1,585 | 1.4.1 |
+| macOS | Identity | 1,552.42 → 331.72 | 87.45 → 87.50 | 194 → 41 | 8.55 → 2.26 | 1,566 → 1,488 | 1.4.1 |
+| macOS | Source document | 1,552.46 → 331.76 | 87.88 → 87.84 | 194 → 41 | 8.07 → 2.24 | 1,562 → 1,494 | 1.4.1 |
+| Linux VM | Identity | 1,552.42 → 331.72 | 68.15 → 68.06 | 389 → 83 | 9.20 → 2.70 | 1,626 → 1,576 | 1.4.1 |
+| Linux VM | Source document | 1,552.46 → 331.76 | 68.73 → 68.84 | 389 → 83 | 9.02 → 2.51 | 1,633 → 1,565 | 1.4.1 |
 
 Managed allocation fell 78.6% on both hosts. This counts all bytes allocated
 during the transform, including short-lived objects. Peak RSS covers the
-entire process. First output still followed 8,192 input bytes. The 2.9–4.0%
-elapsed reductions fell below our 5% threshold for a clear time win.
+entire process. First output still followed 8,192 input bytes. Median elapsed
+time fell by 3.1–5.0%. Only macOS identity reached the 5% threshold and
+won at least five of six pairs. Treat the other timing differences as inconclusive.
 
-[All 160 measurements and output fingerprints](plan/p7-allocations-f03966a.csv)
+[All 160 measurements and output fingerprints](plan/p7-allocations-0785f5a.csv)
 include four pairs each for 1 and 200 MB inputs and for the controls. In the
 CSV, `base` is 1.4.0 and `new` is the candidate. All outputs matched. At 25 MB,
-adjacent grouping and fork allocations were unchanged. Fork took 2.3% longer
-on macOS and 0.9% longer on Linux by median. Tree identity at 100 MB allocated
+adjacent grouping and fork allocations were unchanged. Fork median times varied by
+less than 2% on both hosts in this comparison. Tree identity at 100 MB allocated
 about 517 MiB on both versions.
 
 The hosts were an Apple M4 Pro and a four-vCPU Ubuntu 24.04 ARM64 VM on that
@@ -36,11 +37,9 @@ warmed stylesheet, `ApplyTemplates(XmlReader, Stream)` and a hashing sink.
 The temporary consumer recorded changes in `GC.GetTotalAllocatedBytes(true)`,
 `GC.CollectionCount` and `GC.GetTotalPauseDuration()` around the transform.
 
-The separate [Linux x64 qualification run](https://github.com/skuirrels/Xsl3/actions/runs/52347698949)
-verified 126 timed outputs and passed the seven original 100 MB stream/tree
-targets. The identity and source-document ratios were 0.787 and 0.771.
-All 32 NativeAOT memory checks passed. The highest peaks were 16.71 MiB on
-200 MiB inputs and 33.49 MiB on 2 GiB inputs. Fork results vary across hosts.
+[PR #79](https://github.com/skuirrels/Xsl3/pull/79) links the separate
+Linux x64 qualification run. It checks all seven original 100 MB stream/tree
+targets and the two NativeAOT memory budgets. Fork results vary across hosts.
 
 ## Streaming in 1.4.0
 
