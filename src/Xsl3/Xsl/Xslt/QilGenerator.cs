@@ -3373,7 +3373,7 @@ namespace Xsl3.Xslt
                     !_compiler.Settings.EnableTracing && _compiler.Settings.MaxRecursionDepth == 0 &&
                     sheet == _compiler.Root && nextMatchBelow == null && _belowMatch31 == null &&
                     _compiler.ModeDecls[mode].Typed == "unspecified")
-                    ShallowCopyAnalysis.Annotate(shallowCopy, mode, _matcherBuilder.CollectedPatterns);
+                    ShallowCopyAnalysis.Annotate(shallowCopy, mode, _matcherBuilder.CollectedPatterns, _compiler);
                 applyFunction.Definition = _matcherBuilder.BuildMatcher(current, actualArgs, /*otherwise:*/builtinTemplates,
                     IsV2 && _compiler.ModeDecls.TryGetValue(mode, out ModeDecl? multiple) && multiple.OnMultipleMatch == "fail");
                 bool schemaAware = _compiler.Settings.SchemaAware;

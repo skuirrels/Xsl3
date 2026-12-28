@@ -34,6 +34,42 @@ public class StreamedSourceDocumentTests
         return new XsltCompiler { Settings = new() { StreamedExecution = streamed, EnableDocumentFunction = documentFunctions, SchemaAware = schemaAware } }.Compile(new StringReader(sheet)).CreateTransformer();
     }
 
+    [Fact]
+    public void FallbackShallowCopyPreservesSortInCurrentMode()
+    {
+        const string sheet = """
+            <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+              <xsl:mode name="copy" streamable="yes" on-no-match="shallow-copy"/>
+              <xsl:output omit-xml-declaration="yes"/>
+              <xsl:template match="item" mode="#all">
+                <xsl:copy>
+                  <xsl:copy-of select="@*"/>
+                  <xsl:attribute name="mark">x</xsl:attribute>
+                  <xsl:apply-templates mode="#current"><xsl:sort select="name()"/></xsl:apply-templates>
+                </xsl:copy>
+              </xsl:template>
+              <xsl:template name="xsl:initial-template">
+                <xsl:source-document href="file:///stream/input.xml" streamable="yes">
+                  <xsl:apply-templates select="*" mode="copy"/>
+                </xsl:source-document>
+              </xsl:template>
+            </xsl:stylesheet>
+            """;
+        string Sorted(bool forward)
+        {
+            var settings = new XsltSettings { StreamedExecution = forward, Streamability = XsltStreamabilityMode.Fallback, EnableDocumentFunction = true };
+            var transform = new XsltCompiler { Settings = settings }.Compile(new StringReader(sheet)).CreateTransformer();
+            transform.DocumentResolver = new SourceResolver("<r><item><z/><a/></item></r>");
+            using var output = new StringWriter();
+            transform.CallTemplate(null, output);
+            return output.ToString();
+        }
+        string expected = Sorted(false);
+        Assert.Contains("<a", expected);
+        Assert.True(expected.IndexOf("<a", StringComparison.Ordinal) < expected.IndexOf("<z", StringComparison.Ordinal));
+        Assert.Equal(expected, Sorted(true));
+    }
+
     private static string Source(string body, string attributes = "", string href = "file:///stream/input.xml", bool streamable = true) =>
         $"<xsl:source-document href='{href}' streamable='{(streamable ? "yes" : "no")}' {attributes}>{body}</xsl:source-document>";
 

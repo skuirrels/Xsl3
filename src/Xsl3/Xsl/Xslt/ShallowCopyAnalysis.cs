@@ -12,7 +12,7 @@ namespace Xsl3.Xslt;
 // element already missed the matcher. A document rule cannot match below it.
 internal static class ShallowCopyAnalysis
 {
-    internal static void Annotate(QilNode copy, QilName mode, IReadOnlyList<List<TemplateMatch>> matches)
+    internal static void Annotate(QilNode copy, QilName mode, IReadOnlyList<List<TemplateMatch>> matches, Compiler compiler)
     {
         var rules = new List<string?>();
         var seen = new HashSet<(string, string)>();
@@ -20,7 +20,10 @@ internal static class ShallowCopyAnalysis
         foreach (TemplateMatch match in group)
         {
             if (match.NodeKind == XmlNodeKindFlags.Document) continue;
-            if (match.NodeKind != XmlNodeKindFlags.Element || match.QName is not { } name ||
+            // Compiling an earlier template may already have removed xsl:sort
+            // from its apply-templates. Require its original static verdict too.
+            if (compiler.StreamabilityResults?.TryGetValue(match.Template, out var verdict) != true || !verdict.Guaranteed ||
+                match.NodeKind != XmlNodeKindFlags.Element || match.QName is not { } name ||
                 match.Condition != null || !seen.Add((name.LocalName, name.NamespaceUri)) ||
                 match.Template.V2?.As != null || match.Template.Content is not [{ NodeType: XslNodeType.Copy } instruction] ||
                 !Plain(instruction)) return;
