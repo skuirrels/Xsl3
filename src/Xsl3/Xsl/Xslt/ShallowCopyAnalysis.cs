@@ -26,13 +26,13 @@ internal static class ShallowCopyAnalysis
                 match.Template.V2?.As != null || match.Template.Content is not [{ NodeType: XslNodeType.Copy } instruction] ||
                 !Plain(instruction)) return;
             var body = instruction.Content;
-            if (body.Count < 2 || body[0] is not { NodeType: XslNodeType.CopyOf, Select: "@*" } attrs ||
+            if (body.Count < 3 || body[0] is not { NodeType: XslNodeType.CopyOf, Select: "@*" } attrs ||
                 !Plain(attrs) || body[^1] is not { NodeType: XslNodeType.ApplyTemplates, Select: "node()", Content.Count: 0 } apply ||
                 !(ReferenceEquals(apply.Name, XsltLoader.CurrentMode) || mode.Equals(apply.Name))) return;
             for (int i = 1; i < body.Count - 1; i++)
             {
                 if (body[i] is not NodeCtor { NodeType: XslNodeType.Attribute, NsAvt: null, Content: [Text text] } attribute ||
-                    !Plain(attribute) || attribute.V2?.Select != null || attribute.NameAvt == "xmlns" ||
+                    !Plain(attribute) || attribute.V2 is { Select: not null } or { Separator: not null } || attribute.NameAvt == "xmlns" ||
                     text.Select is not string value || value.Contains('{') || value.Contains('}')) return;
                 try { XmlConvert.VerifyNCName(attribute.NameAvt); }
                 catch (XmlException) { return; }

@@ -11,6 +11,51 @@ public class BoundedFilteredForkTests
     private sealed record Event(int Number);
 
     [Theory]
+    [InlineData(64)]
+    [InlineData(97)]
+    [InlineData(256)]
+    public void FilteredPrefixIsVisibleDuringTheReservedScanAndDoesNotRequestAnother(int capacity)
+    {
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var consumed = new CountdownEvent(2);
+        int calls = 0;
+        Action<StreamTee<Event>.Reader, CancellationToken> body = (reader, token) => {
+            Assert.Equal(1, reader.Read()!.Number);
+            consumed.Signal();
+        };
+        ForkProngs.RunSource<Event>(() => {
+            if (++calls == capacity) consumed.Wait(cancellation.Token);
+            Assert.True(calls <= capacity);
+            return new(new Event(calls), false);
+        }, new[] { body, body }, capacity, cancellation.Token);
+        Assert.InRange(calls, 1, capacity);
+        Assert.True(consumed.IsSet);
+    }
+
+    [Theory]
+    [InlineData(17)]
+    [InlineData(63)]
+    [InlineData(256)]
+    public void FilteredPrefixesPreserveOrderAcrossEmptyScansDetachAndSourceFailure(int capacity)
+    {
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        int calls = 0, remaining = 5 * capacity;
+        var failure = new FormatException("read");
+        Action<StreamTee<Event>.Reader, CancellationToken> body = (reader, token) => {
+            for (int i = 1; i <= remaining; i++) Assert.Equal(i, reader.Read()!.Number);
+            Assert.Same(failure, Assert.Throws<FormatException>(() => reader.Read()));
+        };
+        ForkProngs.RunSource<Event>(() => {
+            int index = ++calls;
+            if (index > 2 * capacity && index <= 4 * capacity) return default;
+            if (index > 4 * capacity) index -= 2 * capacity;
+            if (index > remaining) throw failure;
+            return new(new Event(index), false);
+        }, new[] { body, (reader, _) => Assert.Equal(1, reader.Read()!.Number), body }, capacity, cancellation.Token);
+        Assert.Equal(remaining + 2 * capacity + 1, calls);
+    }
+
+    [Theory]
     [InlineData(1)]
     [InlineData(7)]
     [InlineData(64)]

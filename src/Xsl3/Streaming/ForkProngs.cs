@@ -67,6 +67,9 @@ internal static class ForkProngs
         StreamTee<T>? sourceTee = null;
         using var tee = sourceTee = new StreamTee<T>(destination => {
             int count = 0, scanned = 0;
+            // Amortise publication while overlapping parsing and consumption within
+            // this reservation. Publishing a prefix never increases the scan budget.
+            int prefix = Math.Max(16, destination.Length / 16);
             try
             {
                 while (scanned < destination.Length)
@@ -77,7 +80,7 @@ internal static class ForkProngs
                     scanned++;
                     if (read.Item != null) destination.Span[count++] = read.Item;
                     if (read.Complete) return new StreamTee<T>.Batch(count, true);
-                    if (count == 16 && scanned < destination.Length)
+                    if (count == prefix && scanned < destination.Length)
                     {
                         sourceTee.PublishPrefix(count);
                         count = 0;

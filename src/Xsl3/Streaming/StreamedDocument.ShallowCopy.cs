@@ -1,5 +1,6 @@
 // Licensed under the MIT license. See LICENSE.TXT in the repository root.
 
+using System.Collections.Generic;
 using System.Xml.XPath;
 using Xsl3.Runtime;
 
@@ -7,10 +8,11 @@ namespace Xsl3.Streaming;
 
 internal sealed partial class StreamedDocument
 {
-    internal bool TryShallowCopy(StreamedNavigator source, XmlQueryOutput output, string?[] rules)
+    internal bool TryShallowCopy(StreamedNavigator source, XmlQueryOutput output, ShallowCopyPlan plan)
     {
         Node root = source.PositionNode;
         if (root != _current || root.Ended || root.ChildrenStarted || root.Skipped || root.Consumed ||
+            _consumedHeaders != null || _consumptionMatches != null ||
             root.Schema != null || root.Replay != null || _capturing != null || _observer != null ||
             _valueReplays != null || _completeValidation || _reader is ForkEventReader || _descendants != null)
             return false;
@@ -19,7 +21,7 @@ internal sealed partial class StreamedDocument
         // cursor moves. ReadNext handles lookahead, whitespace, cancellation and EOF.
         var cursor = new StreamedNavigator(this, root);
         output.StartCopy(cursor);
-        CopyAttributes(cursor, output, rules, -1);
+        CopyAttributes(cursor, output, null);
         while (!root.Ended)
         {
             ReadNext();
@@ -41,37 +43,30 @@ internal sealed partial class StreamedDocument
                 output.StartCopy(cursor);
                 continue;
             }
-            int first = FindRule(node, rules);
-            if (!output.TryWritePlainHeader(node, rules, first))
+            var rule = plan.Find(node);
+            if (!output.TryWritePlainHeader(node, rule))
             {
                 output.StartCopy(cursor);
-                CopyAttributes(cursor, output, rules, first);
+                CopyAttributes(cursor, output, rule);
             }
             if (node.EmptyElement) output.WriteEndElement();
         }
         return true;
     }
 
-    private static void CopyAttributes(StreamedNavigator cursor, XmlQueryOutput output, string?[] rules, int first)
+    private static void CopyAttributes(StreamedNavigator cursor, XmlQueryOutput output, List<ShallowCopyPlan.Addition>? rule)
     {
         if (cursor.MoveToFirstAttribute())
         {
             do
             {
-                if (first < 0) output.StartCopy(cursor);
+                if (rule == null) output.StartCopy(cursor);
                 else output.XsltCopyOfStrippedAttribute(cursor);
             } while (cursor.MoveToNextAttribute());
             cursor.MoveToParent();
         }
-        if (first < 0) return;
-        for (int i = first; i < rules.Length && rules[i] == rules[first] && rules[i + 1] == rules[first + 1]; i += 4)
-            output.WriteAttributeString("", rules[i + 2]!, "", rules[i + 3]!);
-    }
-
-    private static int FindRule(Node node, string?[] rules)
-    {
-        for (int i = 0; i < rules.Length; i += 4)
-            if (node.LocalName == rules[i] && node.Namespace == rules[i + 1]) return i;
-        return -1;
+        if (rule != null)
+            foreach (var addition in rule)
+                output.WriteAttributeString("", addition.Name, "", addition.Value);
     }
 }

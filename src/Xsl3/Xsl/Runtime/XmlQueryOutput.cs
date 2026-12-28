@@ -1216,34 +1216,37 @@ namespace Xsl3.Runtime
         // Xsl3 (P7): a serialized start tag with distinct unqualified names can go
         // directly to the sink. Retain the regular fixup/cache path for namespace,
         // duplicate, annotated and constructed output.
-        internal bool TryWritePlainHeader(Streaming.StreamedDocument.Node node, string?[] rules, int first)
+        internal bool TryWritePlainHeader(Streaming.StreamedDocument.Node node, List<Streaming.ShallowCopyPlan.Addition>? rule)
         {
-            if (_seqwrt is not XmlMergeSequenceWriter || _noInheritAt != null || node.Namespace.Length != 0 ||
+            if (rule is { Count: > 1 } || _nsmgr != null || _noInheritAt != null || node.Namespace.Length != 0 ||
                 node.Prefix.Length != 0 || node.Namespaces.Length != 0 || node.Parent!.InScopeNamespaces is not { Length: 1 } scope ||
                 scope[0].Prefix != "xml" || node.Schema != null) return false;
             foreach (var attr in node.Attributes)
             {
                 if (attr.Namespace.Length != 0 || attr.Prefix.Length != 0 || attr.Schema != null) return false;
-                if (first >= 0 && attr.LocalName == rules[first + 2]) return false;
+                if (rule != null && attr.LocalName == rule[0].Name) return false;
             }
-            if (first >= 0 && first + 4 < rules.Length && rules[first + 4] == node.LocalName && rules[first + 5] == node.Namespace)
-                return false;
-
             node.InScopeNamespaces = scope;
             WriteStartElementLocalNameUncached(node.LocalName);
             foreach (var attr in node.Attributes)
                 WriteAttributeString("", attr.LocalName, "", attr.Value);
-            if (first >= 0) WriteAttributeString("", rules[first + 2]!, "", rules[first + 3]!);
+            if (rule != null) WriteAttributeString("", rule[0].Name, "", rule[0].Value);
             return true;
         }
+
+        private Streaming.ShallowCopyPlan? _copyPlan;
 
         /// <summary>Xsl3 (P7): handle a proven copy-only subtree or request normal content dispatch.</summary>
         public bool StartStreamedCopy(XPathNavigator navigator, int plan)
         {
-            if (navigator is Streaming.StreamedNavigator source && source.NodeType == XPathNodeType.Element &&
-                _runtime.ExternalContext.TraceListener == null && !_runtime.ExternalContext.HasTraceHandler &&
-                source.Document.TryShallowCopy(source, this, (string?[])XPath31.ConstantPool.Get(_runtime.Constants, plan)))
-                return false;
+            if (_seqwrt is XmlMergeSequenceWriter && navigator is Streaming.StreamedNavigator source &&
+                source.NodeType == XPathNodeType.Element && _runtime.ExternalContext.TraceListener == null &&
+                !_runtime.ExternalContext.HasTraceHandler && Schema.AnnotatingWriters.Of(Writer) == null)
+            {
+                var data = (string?[])XPath31.ConstantPool.Get(_runtime.Constants, plan);
+                if (_copyPlan?.Data != data) _copyPlan = new(data);
+                if (source.Document.TryShallowCopy(source, this, _copyPlan)) return false;
+            }
             return StartCopy(navigator);
         }
 
