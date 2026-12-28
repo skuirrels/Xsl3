@@ -1729,8 +1729,14 @@ namespace Xsl3.Xslt
 
         private QilNode CompileStreamedSource31(XslNodeEx node)
         {
+            Streaming.StreamabilityVerdict? verdict = _compiler.StreamabilityResults?.GetValueOrDefault(node);
+            // Xsl3: only a known negative verdict permits Fallback to use the loader's
+            // ordinary doc() loop. Other sources in this stylesheet may still stream.
+            if (verdict is { Guaranteed: false } && _compiler.Settings.Streamability == XsltStreamabilityMode.Fallback)
+                return CompileForEach31(node);
+
             _streamedInputs31 = true;
-            if (_compiler.StreamabilityResults == null || !_compiler.StreamabilityResults.TryGetValue(node, out Streaming.StreamabilityVerdict? verdict) || !verdict.Guaranteed)
+            if (verdict == null || !verdict.Guaranteed)
                 return X31(nameof(XsltLibrary.X31Raise), T.ItemS, _f.String("streaming-unimplemented"),
                     _f.String("Strict streamed execution cannot run a source-document using tree fallback"));
 

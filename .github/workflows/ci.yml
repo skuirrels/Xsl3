@@ -100,7 +100,7 @@ jobs:
         shell: bash
         run: |
           for mode in 0 1; do
-            XSL3_STREAM_STRICT="$mode" dotnet test tests/Xsl3.Tests -c Release --no-build --filter "FullyQualifiedName~StreamedInitialModeTests"
+            XSL3_STREAM_STRICT="$mode" dotnet test tests/Xsl3.Tests -c Release --no-build --filter "FullyQualifiedName~StreamedInitialModeTests|FullyQualifiedName~FallbackOnlyGroundsTheRejectedSource"
           done
 
       # P7H: the original assertion requires a Debug library as well as debug stylesheets.

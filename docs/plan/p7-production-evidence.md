@@ -360,7 +360,7 @@ accounting for all 16 cases.
 
 ## Default-selection checks
 
-Local .NET 10 and .NET 8 unit tests passed 7,871 and 6,678 respectively in each of
+With the initial default-selection changes at 0a4efbf, .NET 10 and .NET 8 unit tests passed 7,871 and 6,678 respectively in each of
 Release and Debug with the proposed defaults. Both process overrides passed the
 initial selection tests on both frameworks. The public guide's example preserved
 namespaces, comments and Unicode on both.
@@ -384,3 +384,17 @@ The five streamability extensions remain configurable. The exception sets above
 include the documented schema profile and import choices. A streaming capability
 claim does not imply every W3C test passes or that arbitrary accumulated data,
 snapshots, individual values and secondary output fit the generated-input limits.
+
+## Mixed source fallback correction
+
+Independent review of 0a4efbf identified a runtime error with Fallback and a forward
+override. A source document with two consuming selections failed at execution on
+both .NET 8 and 10. The compiler now uses the original tree loop only when analysis
+recorded a negative verdict and the user chose Fallback. A missing verdict retains
+the guard. Strict still rejects the two consumers with XTSE3430.
+
+The regression exercises two source documents through the public API. It checks
+the combined result, closure of both resolver streams and actual forward execution
+of the eligible sibling. The focused tests passed 317 on .NET 10 and 307 on .NET 8
+in both Release and Debug. Each process override also passed 89 and 79 selection
+and fallback cases respectively. CI runs both overrides.

@@ -124,6 +124,9 @@ Writing to a stream avoids accumulating the complete result in memory.
 | `Streamability = Fallback`, `StreamedExecution = null` | Allow fallback and use trees. |
 | `StreamedExecution = true` or `false` | Request forward input or force trees for this stylesheet. Static checks still apply. |
 
+When Fallback and a forward override are both enabled, a source document that
+fails the streamability check uses a tree. An eligible sibling can still stream.
+
 For a null setting the process switch `XSL3_STREAM_STRICT=1` or `0` overrides the
 default with forward or tree execution respectively. Saved stylesheets retain the compiled
 choice. The system property `xsl:supports-streaming` reports processor capability.
