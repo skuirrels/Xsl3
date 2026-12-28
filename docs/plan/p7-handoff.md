@@ -1,5 +1,13 @@
 # P7 agent handoff
 
+## 1.4.2 streaming attributes
+
+[Paired measurements](../performance.md#streaming-allocations-in-142) compare
+1.4.1 with `de2d48c`. A private shallow copy can reuse one cleared attribute
+array. The caller's root, active descendants and general navigation keep
+their existing ownership. Streaming eligibility, fork settings and the
+original Linux x64 memory and throughput gates are unchanged.
+
 ## 1.4.1 streaming allocations
 
 The [shallow-copy measurements](../performance.md#streaming-allocations-in-141)

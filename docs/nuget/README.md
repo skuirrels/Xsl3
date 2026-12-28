@@ -4,26 +4,26 @@ An XSLT 3.0, XSLT 2.0 and XPath 3.1 processor for .NET, built on the engine behi
 `System.Xml.Xsl.XslCompiledTransform`: stylesheets are compiled to IL, and XSLT 1.0 stylesheets behave exactly
 as they do with stock .NET.
 
-> **1.4.1 supports .NET 11 applications.** XSLT 1.0 and 2.0 and XPath 3.1 are implemented.
+> **1.4.2 supports .NET 11 applications.** XSLT 1.0 and 2.0 and XPath 3.1 are implemented.
 > Schema awareness remains opt-in through `XsltSettings.SchemaAware`.
 
-Version 1.4.1 reduces managed allocations for streamed shallow copies. On two
-100 MB XML workloads the engine allocated 78.6% fewer managed bytes per transform
-than 1.4.0. Peak process memory was similar.
-See the [measurements](https://github.com/skuirrels/Xsl3/blob/v1.4.1/docs/performance.md#streaming-allocations-in-141).
+Version 1.4.2 reuses attribute storage during streamed shallow copies. On the
+100 MB identity and `xsl:source-document` benchmarks, managed allocations fell
+36.0% compared with 1.4.1. Peak process memory stayed similar.
+See the [measurements](https://github.com/skuirrels/Xsl3/blob/v1.4.2/docs/performance.md#streaming-allocations-in-142).
 
 For stylesheets requesting streaming, the default Strict policy processes eligible
 forward inputs through either API. Set `XsltSettings.StreamedExecution = false` at
 compilation to keep tree execution. Existing XDM trees remain grounded. A fork buffers
 up to 512 input events by default. Saved stylesheets retain their compiled execution
-mode and capacity. See the [streaming guide](https://github.com/skuirrels/Xsl3/blob/v1.4.1/docs/getting-started.md#streaming-xml).
+mode and capacity. See the [streaming guide](https://github.com/skuirrels/Xsl3/blob/v1.4.2/docs/getting-started.md#streaming-xml).
 
 The package ships `net8.0` and `net10.0` assets. Apps targeting `net11.0` use the `net10.0` library.
 If .NET 11 is your only installed runtime, set `DOTNET_ROLL_FORWARD=LatestMajor` when running the CLI
 or building with `Xsl3.Build`.
 
-Keep `Xsl3`, `Xsl3.Build` and `Xsl3.Cli` at version 1.4.1 and regenerate saved stylesheets with
-matching packages. See the [1.4.1 release notes](https://github.com/skuirrels/Xsl3/blob/v1.4.1/docs/releases/1.4.1.md).
+Keep `Xsl3`, `Xsl3.Build` and `Xsl3.Cli` at version 1.4.2 and regenerate saved stylesheets with
+matching packages. See the [1.4.2 release notes](https://github.com/skuirrels/Xsl3/blob/v1.4.2/docs/releases/1.4.2.md).
 
 ## Getting started
 
