@@ -3059,8 +3059,9 @@ namespace Xsl3.Xslt
         /// the attributes and children of documents and elements; deep-copy copies the node; deep-skip does nothing;
         /// fail is XTDE0555.
         /// </summary>
-        private QilNode BuiltinRules31(string onNoMatch, QilIterator current, QilName mode, IList<XslNode>? passed)
+        private QilNode BuiltinRules31(string onNoMatch, QilIterator current, QilName mode, IList<XslNode>? passed, out QilNode? shallowCopy)
         {
+            shallowCopy = null;
             switch (onNoMatch)
             {
                 case "deep-skip":
@@ -3083,7 +3084,8 @@ namespace Xsl3.Xslt
                 return _f.Conditional(_f.IsType(current, T.DocumentOrElement), attributesThenChildren, _f.Sequence());
             }
             // shallow-copy
-            return _f.Conditional(_f.IsType(current, T.DocumentOrElement), _f.XsltCopy(current, ContentNodes(attributesThenChildren)),
+            shallowCopy = _f.XsltCopy(current, ContentNodes(attributesThenChildren));
+            return _f.Conditional(_f.IsType(current, T.DocumentOrElement), shallowCopy,
                 _f.XsltCopy(current, _f.Sequence()));
         }
 

@@ -77,6 +77,11 @@ internal static class ForkProngs
                     scanned++;
                     if (read.Item != null) destination.Span[count++] = read.Item;
                     if (read.Complete) return new StreamTee<T>.Batch(count, true);
+                    if (count == 16 && scanned < destination.Length)
+                    {
+                        sourceTee.PublishPrefix(count);
+                        count = 0;
+                    }
                 }
                 return new StreamTee<T>.Batch(count, false, Progress: scanned != 0);
             }

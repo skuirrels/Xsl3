@@ -313,6 +313,35 @@ internal sealed class StreamTee<T> : IDisposable where T : class
             _productionCaller?.NotifyProduction();
     }
 
+    // A caller-owned filtered scan has already reserved its entire bounded input
+    // batch. Let workers consume prefixes of that reservation while parsing the rest.
+    internal void PublishPrefix(int count)
+    {
+        lock (_gate)
+        {
+            if (_disposed || _active == 0) return;
+            Publish(count);
+            Array.Clear(_staging, 0, count);
+            Volatile.Write(ref _publicationVersion, _publicationVersion + 1);
+            Monitor.PulseAll(_gate);
+        }
+    }
+
+    private void Publish(int count)
+    {
+        long next = _next;
+        for (int i = 0; i < count; i++)
+        {
+            int slot = Slot(next);
+            _events[slot] = _staging[i];
+            _remaining[slot] = _active;
+            next++;
+        }
+        // Release publication follows initialization of every payload/count.
+        Volatile.Write(ref _next, next);
+        _highWaterMark = Math.Max(_highWaterMark, (int)(_next - _first));
+    }
+
     private void Produce(int available)
     {
         // Source I/O cannot hold the ring lock: slower readers must be able to consume
@@ -345,17 +374,7 @@ internal sealed class StreamTee<T> : IDisposable where T : class
                     else if (_active == 0) _complete = true;
                     else
                     {
-                        long next = _next;
-                        for (int i = 0; i < batch.Count; i++)
-                        {
-                            int slot = Slot(next);
-                            _events[slot] = _staging[i];
-                            _remaining[slot] = _active;
-                            next++;
-                        }
-                        // Release publication follows initialization of every payload/count.
-                        Volatile.Write(ref _next, next);
-                        _highWaterMark = Math.Max(_highWaterMark, (int)(_next - _first));
+                        Publish(batch.Count);
                         _fault = batch.Fault;
                         _complete = batch.Complete || batch.Fault != null;
                     }

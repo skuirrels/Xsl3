@@ -362,6 +362,7 @@ Xsl3.Runtime.XmlQueryOutput
 Xsl3.Runtime.XmlQueryOutput.EndCopy(System.Xml.XPath.XPathNavigator! navigator) -> void
 Xsl3.Runtime.XmlQueryOutput.EndTree() -> void
 Xsl3.Runtime.XmlQueryOutput.StartCopy(System.Xml.XPath.XPathNavigator! navigator) -> bool
+Xsl3.Runtime.XmlQueryOutput.StartStreamedCopy(System.Xml.XPath.XPathNavigator! navigator, int plan) -> bool
 Xsl3.Runtime.XmlQueryOutput.StartElementContentUnchecked() -> void
 Xsl3.Runtime.XmlQueryOutput.StartTree(System.Xml.XPath.XPathNodeType rootType) -> void
 Xsl3.Runtime.XmlQueryOutput.WriteCommentString(string? text) -> void
