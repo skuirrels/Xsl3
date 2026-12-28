@@ -366,7 +366,7 @@ internal sealed partial class StreamedDocument : IXPathNavigable, IDisposable
         || type == XmlNodeType.SignificantWhitespace && _reader.XmlSpace == XmlSpace.Preserve
         || _space == XmlSpace.Preserve && _open.Count > 1;
 
-    private void ReadNext(List<Node>? copyFrames = null)
+    private void ReadNext(CopyFrames? copyFrames = null)
     {
         if (_notifying) throw PositionError(); // observer rules cannot consume the reader recursively
         long previous = _number;
@@ -377,7 +377,7 @@ internal sealed partial class StreamedDocument : IXPathNavigable, IDisposable
         if (_consuming != 0 && _current.Number > previous) Consumed(_current);
     }
 
-    private void ReadNextCore(List<Node>? copyFrames)
+    private void ReadNextCore(CopyFrames? copyFrames)
     {
         Check();
         if (Root.Ended) throw PositionError();
@@ -426,7 +426,8 @@ internal sealed partial class StreamedDocument : IXPathNavigable, IDisposable
                     // Reader headers give an upper bound including namespace declarations. Keep
                     // the final attribute array directly; ordinary elements need no temporary lists.
                     int headerAttributeCount = _reader.AttributeCount;
-                    Attribute[] attributes = headerAttributeCount == 0 ? Array.Empty<Attribute>() : new Attribute[headerAttributeCount];
+                    Attribute[] attributes = headerAttributeCount == 0 ? Array.Empty<Attribute>()
+                        : copyFrames?.TakeAttributes(headerAttributeCount) ?? new Attribute[headerAttributeCount];
                     int attributeCount = 0;
                     List<Namespace>? namespaces = null;
                     if (headerAttributeCount != 0 && _reader.MoveToFirstAttribute())
@@ -536,14 +537,14 @@ internal sealed partial class StreamedDocument : IXPathNavigable, IDisposable
         }
     }
 
-    private Node Child(XPathNodeType kind, List<Node>? copyFrames)
+    private Node Child(XPathNodeType kind, CopyFrames? copyFrames)
     {
         Node parent = _open[^1];
         Node? original = (_reader as ForkEventReader)?.Position;
         long number = original?.Number ?? _number + 1;
         _number = Math.Max(_number, number);
         Node node = copyFrames == null ? new Node(number, kind, parent) { Original = original }
-            : Node.CopyChild(copyFrames, number, kind, parent);
+            : Node.CopyChild(copyFrames.Nodes, number, kind, parent);
         // The private copy cursor only emits the text value. A merged or
         // suppressed text event may never become _current, so its slot must
         // not capture metadata that would outlive the enclosing element.

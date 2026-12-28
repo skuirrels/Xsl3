@@ -112,6 +112,23 @@ public sealed class StreamedShallowCopyTests
         Assert.Equal(expected, Run(rules, input, true, modern: false));
     }
 
+    [Fact]
+    public void ClosedHeadersCanBeReusedAcrossWidthsWithoutLeakingAttributes()
+    {
+        string wide = string.Concat(Enumerable.Range(0, 64).Select(i => $" a{i}='{i}'"));
+        string xml = $"<catalog root='keep'><item a='parent' b='2'><item x='child' y='3'/></item>" +
+            "<item xmlns:p='urn:product' p:name='first'/><item xml:id='  next  '/>" +
+            "<item xmlns:p='urn:other'/><item/><item label='replace' v='4'/>" +
+            $"<item{wide}/><!--gap--><item last='5' final='6'/></catalog>";
+        string rules = Rule("item", Mark);
+        string expected = Run(rules, xml, false);
+        Assert.Equal(expected, Run(rules, xml, true));
+        Assert.Equal(expected, Run(rules, xml, true, modern: false));
+#if NET9_0_OR_GREATER
+        Assert.Equal(expected, Run(rules, xml, true, modern: false, savedPlan: true));
+#endif
+    }
+
     [Theory]
     [InlineData("<![CDATA[]]>")]
     [InlineData("  <![CDATA[content]]>")]
@@ -152,7 +169,7 @@ public sealed class StreamedShallowCopyTests
     }
 
     [Fact]
-    public void CopyAllocationsDoNotIncludeANewFrameForEveryEvent()
+    public void CopyAllocationsDoNotIncludeNewFramesOrAttributeArraysPerRow()
     {
         var executable = new XsltCompiler { Settings = new() { StreamedExecution = true } }
             .Compile(new StringReader(StreamingProbe.Stylesheet("identity")));
@@ -169,10 +186,10 @@ public sealed class StreamedShallowCopyTests
         }
 
         Measure(64 * 1024);
-        // The fixed P7 fixture used about 16 allocated bytes per input byte
-        // with one frame per event. Allow ample headroom over the measured 3.5.
+        // The fixed P7 fixture allocated about 3.5 bytes per input byte with
+        // frame reuse alone. Allow headroom over the measured 2.3 with header reuse.
         const int size = 1024 * 1024;
-        Assert.InRange(Measure(size), 1, 10L * size);
+        Assert.InRange(Measure(size), 1, 3L * size);
     }
 
     [Fact]
