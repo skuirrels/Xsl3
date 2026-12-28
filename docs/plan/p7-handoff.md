@@ -1,5 +1,12 @@
 # P7 agent handoff
 
+## 1.4.1 streaming allocations
+
+The [shallow-copy measurements](../performance.md#streaming-allocations-in-141)
+compare the 1.4.0 runtime with `f03966a`. All 32 memory checks and seven
+throughput targets passed on the [original Linux x64 gates](https://github.com/skuirrels/Xsl3/actions/runs/52347698949).
+The separate fork size threshold is excluded. Fork timing remains host-dependent.
+
 ## 1.4.0 qualification complete
 
 See the [new measurements and failure reassessment](p7-production-evidence.md).

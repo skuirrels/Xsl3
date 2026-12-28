@@ -10,31 +10,36 @@ intermediate representation) and is growing it into a conformant XSLT 3.0 / XPat
 faster than stock on XSLT 1.0 and aims to be clearly faster than SaxonCS on 2.0/3.0.
 The full design is in [SPEC.md](SPEC.md).
 
-> **1.4.0 supports .NET 11 applications.** XSLT 1.0 behaves as stock `System.Xml.Xsl`.
+> **1.4.1 supports .NET 11 applications.** XSLT 1.0 behaves as stock `System.Xml.Xsl`.
 > XSLT 2.0 and XPath 3.1 are implemented. Schema awareness is available through
 > `XsltSettings.SchemaAware`. Find the packages on NuGet
 > ([Xsl3](https://www.nuget.org/packages/Xsl3), [Xsl3.Build](https://www.nuget.org/packages/Xsl3.Build),
 > [Xsl3.Cli](https://www.nuget.org/packages/Xsl3.Cli)) and on [GitHub](https://github.com/skuirrels/Xsl3/releases).
 
-**1.4.0 adds support for XSLT 3.0 streaming.** When a newly compiled stylesheet
+**1.4.1 reduces allocations for streamed shallow copies.** On the 100 MB identity
+and `xsl:source-document` benchmarks, each transform allocated about 332 MiB
+of managed memory, down from 1,552 MiB in 1.4.0. Peak process memory stayed
+similar. See the [measurements and controls](docs/performance.md#streaming-allocations-in-141).
+
+**XSLT 3.0 streaming** is available from 1.4.0. When a newly compiled stylesheet
 requests streaming, the default Strict policy reads eligible XML inputs as
 they arrive. Ordinary stylesheets and existing XDM trees keep their tree path.
 Set `XsltSettings.StreamedExecution = false` before compilation to opt out.
 See the [working example](docs/getting-started.md#streaming-xml) and
 [migration guide](docs/migration.md#streaming-after-1322).
 
-On the [Linux qualification run](docs/plan/p7-production-evidence.md), streaming
+On the [1.4.0 Linux qualification run](docs/plan/p7-production-evidence.md), streaming
 took 3.3–34.0% less time than tree execution across seven 100 MB workloads.
 A separate Linux comparison found fork 16.6% slower than tree. Benchmark on
 your target host if you rely on `xsl:fork`.
 
 Update `Xsl3`, `Xsl3.Build` and `Xsl3.Cli` together and regenerate saved stylesheets with matching
-packages. See the [changelog](CHANGELOG.md), [1.4.0 release notes](docs/releases/1.4.0.md) and
+packages. See the [changelog](CHANGELOG.md), [1.4.1 release notes](docs/releases/1.4.1.md) and
 [Phase 7 handoff](docs/plan/p7-handoff.md).
 
 ## Current Status
 
-Streaming figures come from the [current qualification report](docs/plan/p7-production-evidence.md).
+See the [1.4.0 streaming qualification report](docs/plan/p7-production-evidence.md) and [1.4.1 results](docs/performance.md#streaming-allocations-in-141).
 Earlier conformance figures were verified by [P7H CI](https://github.com/skuirrels/Xsl3/actions/runs/40914625651)
 on the merged implementation (Release, .NET 8 and .NET 10); performance rows retain their dated measurements
 in [docs/performance.md](docs/performance.md). See the [P7H evidence](docs/p7h-debug-source-lines-2026-10-29.md),
