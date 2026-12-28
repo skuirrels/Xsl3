@@ -16,7 +16,7 @@ The full design is in [SPEC.md](SPEC.md).
 > ([Xsl3](https://www.nuget.org/packages/Xsl3), [Xsl3.Build](https://www.nuget.org/packages/Xsl3.Build),
 > [Xsl3.Cli](https://www.nuget.org/packages/Xsl3.Cli)) and on [GitHub](https://github.com/skuirrels/Xsl3/releases).
 
-**1.4.0 adds supported XSLT 3.0 streaming.** When a newly compiled stylesheet
+**1.4.0 adds support for XSLT 3.0 streaming.** When a newly compiled stylesheet
 requests streaming, the default Strict policy reads eligible XML inputs as
 they arrive. Ordinary stylesheets and existing XDM trees keep their tree path.
 Set `XsltSettings.StreamedExecution = false` before compilation to opt out.
