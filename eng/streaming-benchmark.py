@@ -72,7 +72,9 @@ def run_child(command, prefix, env, timeout):
     except (json.JSONDecodeError, ValueError):
         result = None
     peak = usage.ru_maxrss * (1024 if sys.platform == 'linux' else 1)
-    return dict(command=command, exitCode=child.returncode, timedOut=timed_out,
+    return dict(cpuUserSeconds=usage.ru_utime, cpuSystemSeconds=usage.ru_stime,
+                voluntary=usage.ru_nvcsw, involuntary=usage.ru_nivcsw,
+                command=command, exitCode=child.returncode, timedOut=timed_out,
                 childWallMs=(time.monotonic() - start) * 1000, outerPeakWorkingSetBytes=peak,
                 result=result, stdout=prefix.with_suffix('.stdout').name, stderr=prefix.with_suffix('.stderr').name)
 
