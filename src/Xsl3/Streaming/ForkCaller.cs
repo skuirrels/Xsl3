@@ -173,10 +173,6 @@ internal sealed class ForkCaller : IDisposable
         internal bool Continue()
         {
             if (Environment.TickCount64 - started >= 1) return false;
-            // The caller and workers fit in the processor allowance. During
-            // this short overlap, avoid repeatedly entering the scheduler to
-            // yield. The enclosing wait still parks when the budget expires.
-            if (_spin.NextSpinWillYield) _spin.Reset();
             _spin.SpinOnce(sleep1Threshold: -1);
             return true;
         }

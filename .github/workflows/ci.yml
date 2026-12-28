@@ -366,8 +366,10 @@ jobs:
           bash eng/verify-attribute-identity.sh linux-x64 artifacts/debug-source-lines-release --bare-variable Release
           bash eng/verify-attribute-identity.sh linux-x64 artifacts/debug-source-lines-debug --bare-variable Debug
 
-      # Full P7 RSS/throughput acceptance is tracked in streaming-development.yml.
-      # P7A ships foundations with streaming unsupported (docs/plan/p7a-closeout.md).
+      # Reuse the same saved styles and probe. The full nightly matrix and
+      # throughput qualification also run in streaming-development.yml.
+      - name: Exact streaming memory gate (push)
+        run: python3 eng/streaming-gate.py --native artifacts/streaming-probe/bin/Xsl3.StreamingProbe.Native --bytes 209715200 --limit 20971520 --timeout-seconds 900 --output artifacts/streaming-probe-push
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -380,6 +382,7 @@ jobs:
             artifacts/streaming-probe-publish.log
             artifacts/streaming-probe-jit-guard.*
             artifacts/streaming-probe-smoke
+            artifacts/streaming-probe-push
             artifacts/attribute-identity
             artifacts/debug-source-lines-release
             artifacts/debug-source-lines-debug

@@ -125,6 +125,92 @@ for the candidate tree. Accumulator took 1,837.3 ms [1,828.0–1,837.6] versus
 1,978.8 ms previously and 2,273.0 ms for the candidate tree. The respective
 median peak working sets were 89.4 vs 477.8 MiB and 88.7 vs 439.2 MiB.
 
+### Linux comparisons with 512 events
+
+The [paired 0cbddb7 run](https://github.com/skuirrels/Xsl3/actions/runs/52206399225)
+used 3fbae7d as its reference. All 60 outputs were valid. The fork medians on
+the Xeon 6975P-C were 2,157.2 and 2,160.9 ms, with no useful difference.
+The accumulator fell from 3,286.4 to 3,006.5 ms. This build still contained the
+superseded queue change.
+
+[8af5e6b against v1.3.22](https://github.com/skuirrels/Xsl3/actions/runs/52207632659)
+used the restored queue, the smaller buffer and the correction for fallback mode
+sorting. The AMD EPYC 7763 runner verified all 60 observations. Fork still missed the
+target and its individual timings varied. These numbers represent this runner alone.
+
+[Raw observations, engine hashes and verified outputs](p7-linux-8af5e6b.json)
+
+| Workload | 1.3.22 stream | Candidate stream [range] | Tree | Stream/tree | Peak MiB stream/tree | First output ms | Input bytes then | Winner by median |
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+| identity | 5,208.5 | 3,545.1 [3,514.1–3,609.0] | 4,069.3 | 0.871 | 80.9/354.7 | 0.508 | 8,192 | Stream |
+| accumulator | 5,204.7 | 4,809.1 [4,748.4–4,823.7] | 4,936.0 | 0.974 | 82.1/429.1 | 4,809.102 | 100,000,000 | Stream |
+| merge | 8,889.3 | 7,870.1 [7,688.4–8,001.5] | 8,986.0 | 0.876 | 82.5/355.5 | 14.116 | 122,880 | Stream |
+| fork | 5,207.3 | 4,147.4 [3,548.1–4,148.5] | 3,168.9 | 1.309 | 83.2/462.6 | 2.853 | 36,864 | Tree |
+| source-document | 5,092.4 | 3,602.5 [3,558.3–3,742.2] | 4,175.5 | 0.863 | 81.4/359.6 | 0.564 | 8,192 | Stream |
+
+### Full qualification of 3fbae7d
+
+All 126 output comparisons passed. Six of seven 100 MB medians met the original
+target. The first output columns show emitted bytes reaching the sink at 1, 100
+and 1,000 MB respectively. The input position column refers to the 100 MB run.
+
+| Workload | Tree ms | Stream ms [range] | Stream/tree | Peak MiB stream/tree | First ms by input size | Input bytes then | Winner |
+|---|---:|---:|---:|---:|---:|---:|---|
+| identity | 3,017.6 | 2,471.6 [2,449.9–2,475.1] | 0.819 | 80.9/354.9 | 0.361 / 0.389 / 0.369 | 8,192 | Stream |
+| adjacent | 2,267.0 | 1,873.6 [1,869.8–1,911.5] | 0.826 | 82.4/455.6 | 8.249 / 8.374 / 8.382 | 356,352 | Stream |
+| accumulator | 3,581.2 | 3,404.5 [3,359.5–3,443.4] | 0.951 | 82.0/429.2 | 42.476 / 3,404.440 / 33,941.343 | 100,000,000 | Stream |
+| iterate | 2,119.9 | 1,929.3 [1,924.4–1,949.8] | 0.910 | 82.5/417.0 | 23.290 / 1,929.303 / 19,233.724 | 100,000,000 | Stream |
+| merge | 6,469.0 | 5,177.4 [5,159.0–5,251.4] | 0.800 | 82.5/355.5 | 9.688 / 9.721 / 9.846 | 122,880 | Stream |
+| fork | 2,412.2 | 2,955.5 [2,940.6–2,964.0] | 1.225 | 83.5/462.8 | 2.203 / 2.224 / 2.262 | 36,864 | Tree |
+| source-document | 3,040.2 | 2,455.1 [2,454.4–2,545.1] | 0.808 | 81.8/359.6 | 0.416 / 0.468 / 0.431 | 8,192 | Stream |
+
+### Full qualification of 772109d
+
+[The 512-event run](https://github.com/skuirrels/Xsl3/actions/runs/52206828063)
+verified all 126 outputs and all seven 100 MB timing targets. Both 16-workload NativeAOT
+matrices passed, at 17,633,280 bytes peak RSS for 200 MiB input and 36,392,960 bytes
+for 2 GiB. Fork was inside the limit by only 2.6 ms. The subsequent review found a
+fallback-mode sort bug, so this result alone cannot qualify the final build.
+
+| Workload | Tree ms | Stream ms [range] | Stream/tree | Peak MiB stream/tree | First ms by input size | Input bytes then | Winner |
+|---|---:|---:|---:|---:|---:|---:|---|
+| identity | 3,890.8 | 3,116.4 [3,101.1–3,212.7] | 0.801 | 195.1/489.1 | 0.451 / 0.447 / 0.441 | 8,192 | Stream |
+| adjacent | 2,839.7 | 2,129.1 [2,117.6–2,273.1] | 0.750 | 196.7/613.4 | 8.792 / 8.684 / 8.708 | 356,352 | Stream |
+| accumulator | 5,345.6 | 3,937.4 [3,883.6–3,954.8] | 0.737 | 196.2/558.7 | 52.861 / 3,937.378 / 38,866.768 | 100,000,000 | Stream |
+| iterate | 2,758.4 | 2,230.5 [2,221.6–2,266.1] | 0.809 | 196.6/546.8 | 25.195 / 2,230.493 / 21,722.669 | 100,000,000 | Stream |
+| merge | 6,382.1 | 5,986.6 [5,985.7–6,004.1] | 0.938 | 196.7/519.5 | 10.080 / 10.136 / 10.357 | 122,880 | Stream |
+| fork | 2,953.1 | 2,950.5 [2,916.2–3,147.6] | 0.999 | 197.6/628.3 | 2.650 / 2.887 / 2.829 | 36,864 | Stream |
+| source-document | 3,871.1 | 3,097.8 [3,095.1–3,110.5] | 0.800 | 195.7/490.4 | 0.532 / 0.518 / 0.510 | 8,192 | Stream |
+
+### Sharing projected fork events
+
+[Linux paired run on EPYC 7763](https://github.com/skuirrels/Xsl3/actions/runs/52209712296)
+compares dd06bd3 with 8af5e6b. Projected untyped events reuse source identity and
+immutable header data, while views retain private navigation state. Typed and nested
+events keep their independent snapshots. All 60 outputs matched. Fork improved from
+4,067.6 to 3,526.1 ms [3,087.8–3,980.3] but missed tree at 3,158.8 ms. Accumulator
+also missed at 4,670.0 versus 4,664.8 ms. This is a strict miss even within run variation.
+
+The macOS arm64 comparison for dd06bd3 against 1.3.22, .NET 10.0.14, verified
+all 84 outputs. All seven streaming medians beat the matching tree controls.
+
+[Raw observations, engine hashes and verified outputs](p7-macos-dd06bd3.json)
+
+| Workload | 1.3.22 stream | Candidate stream [range] | Tree | Stream/tree | Peak MiB stream/tree | First output ms | Input bytes then | Winner by median |
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+| identity | 2,101.7 | 1,614.9 [1,612.2–1,626.9] | 1,829.4 | 0.883 | 87.5/368.8 | 0.138 | 8,192 | Stream |
+| adjacent | 1,029.3 | 1,022.4 [1,022.1–1,033.3] | 1,278.8 | 0.800 | 88.5/494.6 | 3.882 | 356,352 | Stream |
+| accumulator | 1,959.0 | 1,839.8 [1,829.4–1,847.5] | 2,263.0 | 0.813 | 88.5/439.0 | 1,839.805 | 100,000,000 | Stream |
+| iterate | 1,101.7 | 1,109.8 [1,109.0–1,111.8] | 1,227.2 | 0.904 | 88.4/434.0 | 1,109.798 | 100,000,000 | Stream |
+| merge | 3,012.3 | 2,692.7 [2,678.6–2,695.1] | 3,226.4 | 0.835 | 88.5/376.4 | 3.756 | 122,880 | Stream |
+| fork | 1,681.2 | 1,137.0 [1,131.4–1,156.3] | 1,347.0 | 0.844 | 89.5/477.8 | 0.732 | 36,864 | Stream |
+| source-document | 2,084.7 | 1,626.4 [1,613.3–1,628.7] | 1,832.0 | 0.888 | 88.0/369.7 | 0.172 | 8,192 | Stream |
+
+An [alternate spin policy](https://github.com/skuirrels/Xsl3/actions/runs/52210541138)
+avoided scheduler yields during the existing one-millisecond wait. Fork on an EPYC 9V45
+varied between 1,429.1 and 2,161.8 ms with a median of 2,074.9 ms, compared to 2,011.5
+before and 1,819.8 for tree. All 60 outputs matched. The change was dropped.
+
 ### Reproduction
 
 Build the reference consumer and the candidate in separate worktrees. From the candidate
