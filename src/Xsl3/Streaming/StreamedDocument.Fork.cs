@@ -39,10 +39,15 @@ internal sealed partial class StreamedDocument
         // One reader advance per source scan preserves the tee's demand and batch bound.
         // Keep the normal wrapper chain so validation, whitespace state and read errors still run.
         bool read = _reader.Read();
-        if (read && _reader.NodeType == XmlNodeType.EntityReference) _reader.ResolveEntity();
+        XmlNodeType type = read ? _reader.NodeType : XmlNodeType.None;
+        if (type == XmlNodeType.EntityReference)
+        {
+            _reader.ResolveEntity();
+            type = _reader.NodeType;
+        }
         if (!read || _reader.Depth <= _projectedDiscardDepth)
         {
-            bool end = read && _reader.NodeType == XmlNodeType.EndElement && _reader.Depth == _projectedDiscardDepth;
+            bool end = read && type == XmlNodeType.EndElement && _reader.Depth == _projectedDiscardDepth;
             if (end) node.Schema = Schema(_reader.SchemaInfo) ?? node.Schema;
             _ready = read && !end;
             node.Ended = true;
@@ -53,7 +58,7 @@ internal sealed partial class StreamedDocument
         {
             // Projection must preserve the source's position numbering even for omitted nodes.
             // Adjacent text/CDATA/whitespace and entity boundaries form one XPath text node.
-            switch (_reader.NodeType)
+            switch (type)
             {
                 case XmlNodeType.Element: case XmlNodeType.Comment: case XmlNodeType.ProcessingInstruction:
                     _number++;
@@ -61,7 +66,7 @@ internal sealed partial class StreamedDocument
                     break;
                 case XmlNodeType.Text: case XmlNodeType.CDATA:
                 case XmlNodeType.SignificantWhitespace: case XmlNodeType.Whitespace:
-                    if (!_projectedDiscardText && KeepText())
+                    if (!_projectedDiscardText && KeepText(type))
                     {
                         _number++;
                         _projectedDiscardText = true;
