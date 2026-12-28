@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## [1.4.0](https://github.com/skuirrels/Xsl3/releases/tag/v1.4.0) — 2026-12-28
 
-[Streaming release notes](docs/releases/streaming.md)
+[Streaming release notes](docs/releases/1.4.0.md)
 
 - Stream eligible XML input by default for newly compiled streamable
   stylesheets under Strict. Both public APIs support the tree override

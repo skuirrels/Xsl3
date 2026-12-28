@@ -4,26 +4,24 @@ An XSLT 3.0, XSLT 2.0 and XPath 3.1 processor for .NET, built on the engine behi
 `System.Xml.Xsl.XslCompiledTransform`: stylesheets are compiled to IL, and XSLT 1.0 stylesheets behave exactly
 as they do with stock .NET.
 
-> **1.3.22 supports .NET 11 applications.** XSLT 1.0 and 2.0 and XPath 3.1 are implemented.
+> **1.4.0 supports .NET 11 applications.** XSLT 1.0 and 2.0 and XPath 3.1 are implemented.
 > Schema awareness remains opt-in through `XsltSettings.SchemaAware`.
 
-Version 1.3.22 speeds up repeated `xsl:key` lookups. In the XSLT 3.0
-order benchmark on macOS and Linux, joins on 10,000 to 44,000 orders took
-about 11–15% less time than 1.3.21, including XML parsing and output.
-These transforms allocated 26–27% fewer managed bytes.
+Version 1.4.0 adds XSLT 3.0 streaming support. Ordinary stylesheets keep
+their existing execution path.
 
 For stylesheets requesting streaming, the default Strict policy processes eligible
 forward inputs through either API. Set `XsltSettings.StreamedExecution = false` at
 compilation to keep tree execution. Existing XDM trees remain grounded. A fork buffers
 up to 512 input events by default. Saved stylesheets retain their compiled execution
-mode and capacity. See the [streaming guide](https://github.com/skuirrels/Xsl3/blob/main/docs/getting-started.md#streaming-xml).
+mode and capacity. See the [streaming guide](https://github.com/skuirrels/Xsl3/blob/v1.4.0/docs/getting-started.md#streaming-xml).
 
 The package ships `net8.0` and `net10.0` assets. Apps targeting `net11.0` use the `net10.0` library.
 If .NET 11 is your only installed runtime, set `DOTNET_ROLL_FORWARD=LatestMajor` when running the CLI
 or building with `Xsl3.Build`.
 
-Keep `Xsl3`, `Xsl3.Build` and `Xsl3.Cli` at version 1.3.22 and regenerate saved stylesheets with
-matching packages. See the [1.3.22 release notes](https://github.com/skuirrels/Xsl3/blob/v1.3.22/docs/releases/1.3.22.md).
+Keep `Xsl3`, `Xsl3.Build` and `Xsl3.Cli` at version 1.4.0 and regenerate saved stylesheets with
+matching packages. See the [1.4.0 release notes](https://github.com/skuirrels/Xsl3/blob/v1.4.0/docs/releases/1.4.0.md).
 
 ## Getting started
 
