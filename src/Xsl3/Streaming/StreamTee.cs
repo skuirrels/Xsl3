@@ -252,7 +252,10 @@ internal sealed class StreamTee<T> : IDisposable where T : class
         {
             // Only spend a bounded optimistic wait when caller plus prongs fit the
             // effective processor allowance. Oversubscribed forks retain parking.
-            if (_productionCaller != null && ForkCaller.HasSpareProcessor(_readers.Length))
+            // One reader can wait optimistically for the next publication.
+            // Park additional waiters rather than competing with the source on
+            // machines where several logical processors share a physical core.
+            if (_productionCaller != null && _waiting == 1 && ForkCaller.HasSpareProcessor(_readers.Length))
             {
                 long publication = _publicationVersion;
                 Monitor.Exit(_gate);
