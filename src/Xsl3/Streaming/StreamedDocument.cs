@@ -283,6 +283,10 @@ internal sealed partial class StreamedDocument : IXPathNavigable, IDisposable
         using var values = valueConsumer?.PreserveValues(node);
         using (BeginConsumption(node))
         {
+            if (_reader is ForkEventReader fork && _current == node && node.Kind == XPathNodeType.Element &&
+                !_ready && _observer == null && _capturing == null && _valueReplays == null &&
+                _consumedHeaders == null && _consumptionMatches == null && _descendants == null)
+                return ReadForkString(node, fork);
             while (!node.Ended)
             {
                 ReadNext();

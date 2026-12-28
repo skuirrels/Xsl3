@@ -51,6 +51,23 @@ public class StreamedForkTests
         Assert.Equal("<out><a>2</a><b>2</b></out>", Run(body));
     }
 
+    [Fact]
+    public void ProngStringValuesConsumeOneElementAndPreserveFollowingSiblings()
+    {
+        const string body = """
+            <out><xsl:fork>
+              <xsl:sequence><xsl:for-each select="doc/row"><xsl:value-of select="value"/><xsl:text>|</xsl:text></xsl:for-each></xsl:sequence>
+              <xsl:sequence><xsl:for-each select="doc/row"><xsl:value-of select="@id"/></xsl:for-each></xsl:sequence>
+            </xsl:fork></out>
+            """;
+        const string xml = """
+            <doc><row id="a"><value>x<![CDATA[y]]><!--ignore--><value>z</value><?pi ignore?> t</value></row><row id="b"><value></value></row><row id="c"><value>u</value></row></doc>
+            """;
+        string expected = Run(body, false, xml: xml);
+        Assert.Equal("<out>xyz t||u|abc</out>", expected);
+        Assert.Equal(expected, Run(body, xml: xml));
+    }
+
     [Theory]
     [InlineData("<xsl:sequence select='copy-of(doc/row)'/><xsl:sequence select='count(doc/row)'/>", "<out><row>one</row><row>two</row>2</out>")]
     [InlineData("<xsl:for-each-group select='doc/row' group-adjacent='position()'><g><xsl:sequence select='current-group()'/></g></xsl:for-each-group>", "<out><g><row>one</row></g><g><row>two</row></g></out>")]
@@ -237,8 +254,8 @@ public class StreamedForkTests
     public void BufferCapacityIsPositiveAndCopiedWithSettings()
     {
         var settings = new XsltSettings();
-        Assert.Equal(1024, settings.StreamingBufferCapacity);
-        Assert.Equal(1024, settings.Clone().StreamingBufferCapacity);
+        Assert.Equal(512, settings.StreamingBufferCapacity);
+        Assert.Equal(512, settings.Clone().StreamingBufferCapacity);
         Assert.Throws<ArgumentOutOfRangeException>(() => settings.StreamingBufferCapacity = 0);
         Assert.Throws<ArgumentOutOfRangeException>(() => settings.StreamingBufferCapacity = -1);
         settings.StreamingBufferCapacity = 1;

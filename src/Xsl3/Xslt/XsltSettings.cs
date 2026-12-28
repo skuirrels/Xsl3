@@ -52,8 +52,8 @@ namespace Xsl3
         public bool? StreamedExecution { get; set; }
         internal bool UseStreamedExecution => StreamedExecution ?? Environment.GetEnvironmentVariable("XSL3_STREAM_STRICT") == "1";
 
-        private int _streamingBufferCapacity = 1024;
-        /// <summary>Maximum logical input events retained by a streamed fork's tee. Must be positive. Defaults to 1024.</summary>
+        private int _streamingBufferCapacity = 512;
+        /// <summary>Maximum logical input events retained by a streamed fork's tee. Must be positive. Defaults to 512.</summary>
         public int StreamingBufferCapacity
         {
             get => _streamingBufferCapacity;

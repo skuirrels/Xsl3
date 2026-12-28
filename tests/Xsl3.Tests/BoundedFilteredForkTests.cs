@@ -10,6 +10,20 @@ public class BoundedFilteredForkTests
 {
     private sealed record Event(int Number);
 
+    private readonly record struct SourceRead(Event? Item, bool Complete);
+
+    private static ForkProngs.FillSource<Event> Scan(Func<SourceRead> read) =>
+        (ref ForkProngs.SourceBatch<Event> batch) =>
+        {
+            while (batch.TryScan())
+            {
+                var next = read();
+                if (next.Item != null) batch.Append(next.Item);
+                if (next.Complete) return true;
+            }
+            return false;
+        };
+
     [Theory]
     [InlineData(64)]
     [InlineData(97)]
@@ -23,11 +37,11 @@ public class BoundedFilteredForkTests
             Assert.Equal(1, reader.Read()!.Number);
             consumed.Signal();
         };
-        ForkProngs.RunSource<Event>(() => {
+        ForkProngs.RunSource<Event>(Scan(() => {
             if (++calls == capacity) consumed.Wait(cancellation.Token);
             Assert.True(calls <= capacity);
             return new(new Event(calls), false);
-        }, new[] { body, body }, capacity, cancellation.Token);
+        }), new[] { body, body }, capacity, cancellation.Token);
         Assert.InRange(calls, 1, capacity);
         Assert.True(consumed.IsSet);
     }
@@ -45,13 +59,13 @@ public class BoundedFilteredForkTests
             for (int i = 1; i <= remaining; i++) Assert.Equal(i, reader.Read()!.Number);
             Assert.Same(failure, Assert.Throws<FormatException>(() => reader.Read()));
         };
-        ForkProngs.RunSource<Event>(() => {
+        ForkProngs.RunSource<Event>(Scan(() => {
             int index = ++calls;
             if (index > 2 * capacity && index <= 4 * capacity) return default;
             if (index > 4 * capacity) index -= 2 * capacity;
             if (index > remaining) throw failure;
             return new(new Event(index), false);
-        }, new[] { body, (reader, _) => Assert.Equal(1, reader.Read()!.Number), body }, capacity, cancellation.Token);
+        }), new[] { body, (reader, _) => Assert.Equal(1, reader.Read()!.Number), body }, capacity, cancellation.Token);
         Assert.Equal(remaining + 2 * capacity + 1, calls);
     }
 
@@ -67,11 +81,11 @@ public class BoundedFilteredForkTests
             Assert.Equal(1, reader.Read()!.Number);
             Assert.Null(reader.Read());
         };
-        ForkProngs.RunSource<Event>(() => {
+        ForkProngs.RunSource<Event>(Scan(() => {
             int call = ++calls;
             return call <= 3 * capacity ? default
                 : call == 3 * capacity + 1 ? new(new Event(1), false) : new(null, true);
-        }, new[] { body, body }, capacity, cancellation.Token);
+        }), new[] { body, body }, capacity, cancellation.Token);
         Assert.Equal(3 * capacity + 2, calls);
     }
 
@@ -103,7 +117,7 @@ public class BoundedFilteredForkTests
                 Assert.Null(reader.Read());
             },
         };
-        ForkProngs.RunSource<Event>(() => {
+        ForkProngs.RunSource<Event>(Scan(() => {
             int call = ++calls;
             if (call == 1) return new(new Event(1), false);
             if (call == capacity + 1)
@@ -116,7 +130,7 @@ public class BoundedFilteredForkTests
             if (delivered.IsSet) return new(null, true);
             Assert.True(call <= 2 * capacity, "Empty scan withheld caller callback");
             return default;
-        }, bodies, capacity, cancellation.Token, caller);
+        }), bodies, capacity, cancellation.Token, caller);
         Assert.True(delivered.IsSet);
     }
 }

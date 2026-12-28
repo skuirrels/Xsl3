@@ -50,9 +50,38 @@ internal static class ForkProngs
         RunProngs(tee, bodies, cancellation, caller);
     }
 
-    internal readonly record struct SourceRead<T>(T? Item, bool Complete) where T : class;
+    // A projected source may discard many input events for one output. Charge every
+    // scan to the reservation, including discarded events. A prefix never enlarges it.
+    internal ref struct SourceBatch<T>(StreamTee<T> tee, Span<T?> destination, CancellationToken cancellation) where T : class
+    {
+        private readonly Span<T?> _destination = destination;
+        private readonly int _prefix = Math.Max(16, destination.Length / 16);
+        private int _scanned;
+        internal int Count { get; private set; }
 
-    internal static void RunSource<T>(Func<SourceRead<T>> readSource,
+        internal bool TryScan()
+        {
+            if (_scanned == _destination.Length) return false;
+            cancellation.ThrowIfCancellationRequested();
+            if (tee.ActiveReaders == 0) return false;
+            _scanned++;
+            return true;
+        }
+
+        internal void Append(T item)
+        {
+            _destination[Count++] = item;
+            if (Count == _prefix && _scanned < _destination.Length)
+            {
+                tee.PublishPrefix(Count);
+                Count = 0;
+            }
+        }
+    }
+
+    internal delegate bool FillSource<T>(ref SourceBatch<T> batch) where T : class;
+
+    internal static void RunSource<T>(FillSource<T> readSource,
         IReadOnlyList<Action<StreamTee<T>.Reader, CancellationToken>> bodies, int capacity,
         CancellationToken cancellation = default, ForkCaller? caller = null) where T : class
     {
@@ -66,31 +95,15 @@ internal static class ForkProngs
         caller.Start(bodies.Count);
         StreamTee<T>? sourceTee = null;
         using var tee = sourceTee = new StreamTee<T>(destination => {
-            int count = 0, scanned = 0;
-            // Amortise publication while overlapping parsing and consumption within
-            // this reservation. Publishing a prefix never increases the scan budget.
-            int prefix = Math.Max(16, destination.Length / 16);
+            var batch = new SourceBatch<T>(sourceTee!, destination.Span, cancellation);
             try
             {
-                while (scanned < destination.Length)
-                {
-                    cancellation.ThrowIfCancellationRequested();
-                    if (sourceTee!.ActiveReaders == 0) return new StreamTee<T>.Batch(count, true);
-                    SourceRead<T> read = readSource();
-                    scanned++;
-                    if (read.Item != null) destination.Span[count++] = read.Item;
-                    if (read.Complete) return new StreamTee<T>.Batch(count, true);
-                    if (count == prefix && scanned < destination.Length)
-                    {
-                        sourceTee.PublishPrefix(count);
-                        count = 0;
-                    }
-                }
-                return new StreamTee<T>.Batch(count, false, Progress: scanned != 0);
+                bool complete = readSource(ref batch);
+                return new StreamTee<T>.Batch(batch.Count, complete || sourceTee!.ActiveReaders == 0, Progress: !complete);
             }
             catch (Exception error)
             {
-                return new StreamTee<T>.Batch(count, true, ExceptionDispatchInfo.Capture(error));
+                return new StreamTee<T>.Batch(batch.Count, true, ExceptionDispatchInfo.Capture(error));
             }
         }, bodies.Count, capacity, cancellation, productionCaller: caller);
         RunProngs(tee, bodies, cancellation, caller);

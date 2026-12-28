@@ -3,6 +3,7 @@
 using System;
 using System.Runtime.CompilerServices;
 using System.Collections.Generic;
+using System.Text;
 using System.Threading;
 using System.Xml;
 using System.Xml.Schema;
@@ -258,18 +259,21 @@ internal sealed partial class StreamedDocument
             return node == null ? null : new(node, end);
         }
 
-        private ForkProngs.SourceRead<ForkEvent> ReadProjected()
+        private bool ReadProjected(ref ForkProngs.SourceBatch<ForkEvent> batch)
         {
-            if (_source._projectedDiscard != null)
+            while (batch.TryScan())
             {
-                _source.ReadProjectedDiscard();
-                return default;
+                if (_source._projectedDiscard != null)
+                {
+                    _source.ReadProjectedDiscard();
+                    continue;
+                }
+                Node? node = ReadNode(out bool end);
+                if (node == null) return true;
+                if (_projection!.Keep(node, end)) batch.Append(new(node, end));
+                else if (!end) _source.BeginProjectedDiscard(node);
             }
-            Node? node = ReadNode(out bool end);
-            if (node == null) return new(null, true);
-            if (_projection!.Keep(node, end)) return new(new(node, end), false);
-            if (!end) _source.BeginProjectedDiscard(node);
-            return default;
+            return false;
         }
 
         internal void Run(IReadOnlyList<Action<StreamedNavigator, CancellationToken>> bodies, int capacity,
@@ -328,6 +332,34 @@ internal sealed partial class StreamedDocument
         _current = _forkBoundary = _open[^1];
         _number = _current.Number;
         _forkFirstChild = headers[^1].FirstChild;
+    }
+
+    // A prong atomizing a fresh element has no need for a private copy of
+    // every descendant frame. The producer has already coalesced text and
+    // applied the whitespace and schema rules. Stop at this exact end event.
+    private string ReadForkString(Node node, ForkEventReader reader)
+    {
+        string first = "";
+        StringBuilder? value = null;
+        node.ChildrenStarted = true;
+        while (true)
+        {
+            Check();
+            if (!reader.Read()) throw PositionError();
+            ForkEvent item = reader.Current!;
+            if (item.End)
+            {
+                if (item.Number != node.Number) continue;
+                node.Schema = Schema(item.SchemaInfo) ?? node.Schema;
+                node.Ended = true;
+                return value?.ToString() ?? first;
+            }
+            _number = Math.Max(_number, item.Number);
+            if (node.FirstChild < 0) node.FirstChild = item.Number;
+            if (!IsText(item.Kind)) continue;
+            if (first.Length == 0) first = item.Text;
+            else (value ??= new StringBuilder(first)).Append(item.Text);
+        }
     }
 
     private void ReadForkEvent(ForkEventReader reader)
