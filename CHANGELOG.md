@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Accelerate experimental streaming for simple shallow-copy modes and
+  untyped element snapshots, including merge inputs. Projected forks can
+  start consuming events while the caller finishes a requested batch.
+- Increase the default fork input capacity from 64 to 1,024 logical events.
+  Set `XsltSettings.StreamingBufferCapacity` to retain a smaller bound.
+  Existing saved stylesheets keep their compiled setting.
+
 ## [1.3.22](https://github.com/skuirrels/Xsl3/releases/tag/v1.3.22) — 2026-12-28
 
 - Use the ordered index result directly for a single key definition

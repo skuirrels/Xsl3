@@ -57,7 +57,7 @@ internal sealed partial class StreamedDocument
         for (int i = node.Namespaces.Length - 1; i >= 0; i--)
         {
             Namespace ns = node.Namespaces[i];
-            if (ns.Prefix != "xml") writer.WriteNamespaceDeclaration(ns.Prefix, ns.Uri);
+            writer.WriteNamespaceDeclaration(ns.Prefix, ns.Uri);
         }
         foreach (var attr in node.Attributes)
         {

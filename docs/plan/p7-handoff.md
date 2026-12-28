@@ -1,5 +1,11 @@
 # P7 agent handoff
 
+## Qualification resumed after 1.3.22
+
+See the [new measurements and failure reassessment](p7-production-evidence.md).
+Earlier entries describe historical revisions. The candidate keeps forward
+execution opt-in and preserves the original acceptance thresholds.
+
 **1.3.2 checkpoint:** [PR #40](https://github.com/skuirrels/Xsl3/pull/40) shipped the integrated
 runtime work in an experimental release with the 1.3.1 execution policy and 64-event default.
 The pre-checkpoint integration head `70f36563c8a50550bc21f37671c96d4f6f27dfc2` is preserved on

@@ -27,7 +27,7 @@ through either API to try forward execution. Set it to `false` to select trees. 
 `null`, uses trees unless the process opts in with `XSL3_STREAM_STRICT=1`. See the
 [experimental streaming example](docs/getting-started.md#experimental-streaming).
 
-`Streamability` controls static analysis. `StreamingBufferCapacity` defaults to 64 logical input
+`Streamability` controls static analysis. `StreamingBufferCapacity` defaults to 1,024 logical input
 events, and saved stylesheets retain the execution mode and capacity selected at compile time.
 Streaming remains experimental with `supports-streaming = no`. Supported streaming still requires
 the original Phase 7 memory and throughput gates.

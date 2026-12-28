@@ -109,7 +109,7 @@ transformer.ApplyTemplates(reader, Console.Out);
 Set `StreamedExecution = false` to select tree execution for another stylesheet in the same process.
 The default, `null`, uses trees unless `XSL3_STREAM_STRICT=1` is set at compile time. `Streamability`
 still controls static analysis. Existing XDM trees remain trees. Saved stylesheets retain the
-execution mode chosen at compile time, and the default fork buffer is 64 events.
+execution mode chosen at compile time, and the default fork buffer is 1,024 events. Set `StreamingBufferCapacity = 64` before compilation to retain the earlier limit. The setting counts events. Large text nodes and attribute values can still require substantial memory.
 Streaming remains experimental with `supports-streaming = no`.
 
 ## Errors

@@ -3368,7 +3368,7 @@ namespace Xsl3.Xslt
 
                 // 3.2 Stylesheet templates
                 _matcherBuilder.CollectPatterns(sheet, mode, nextMatchBelow, _belowMatch31);
-                // Xsl3 (P7): a partial matcher for imports/next-match cannot prove descendant dispatch.
+                // Xsl3 (P4): a partial matcher for imports/next-match cannot prove descendant dispatch.
                 if (shallowCopy != null && StreamedCompilation31 && !IsDebug && !_compiler.Settings.SchemaAware &&
                     !_compiler.Settings.EnableTracing && _compiler.Settings.MaxRecursionDepth == 0 &&
                     sheet == _compiler.Root && nextMatchBelow == null && _belowMatch31 == null &&

@@ -389,6 +389,7 @@ namespace Xsl3.IlGen
         public static readonly MethodInfo WriteItem = typeof(XmlQueryOutput).GetMethod("WriteItem")!;
         public static readonly MethodInfo CopyOf = typeof(XmlQueryOutput).GetMethod("XsltCopyOf")!;
         public static readonly MethodInfo CopyOfStrippedAttribute = typeof(XmlQueryOutput).GetMethod("XsltCopyOfStrippedAttribute")!;
+        // Xsl3 (P4): saved and dynamic stylesheets share the same guarded P7 writer entry.
         public static readonly MethodInfo StartStreamedCopy = typeof(XmlQueryOutput).GetMethod(nameof(XmlQueryOutput.StartStreamedCopy))!;
         public static readonly MethodInfo StartCopy = typeof(XmlQueryOutput).GetMethod("StartCopy")!;
         public static readonly MethodInfo EndCopy = typeof(XmlQueryOutput).GetMethod("EndCopy")!;

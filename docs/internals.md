@@ -385,7 +385,7 @@ Streaming `xsl:fork` now emits lifted writer bodies and `X31Fork`. The fork expr
 construction/caching rules, including when bound to a variable. `X31ForkPush` emits a prong body directly while
 returning an empty dispatcher result. `ForkCaller` pumps input and first-prong output on the invoking thread;
 later prongs own cached output and replay in declaration order. Running callbacks cannot detach from reusable
-worker buffers on cancellation/disposal. `StreamingBufferCapacity` configures input event count (default 64).
+worker buffers on cancellation/disposal. `StreamingBufferCapacity` configures input event count (default 1,024).
 Result-document opener, handler and tree callbacks return to the original invoking thread, including from
 nested forks; resolver and extension callback ownership remains separate work.
 The compiler path also supports grounded/atomic/absent focus, nested forks and saved assemblies. Group-by and

@@ -1213,7 +1213,7 @@ namespace Xsl3.Runtime
             }
         }
 
-        // Xsl3 (P7): a serialized start tag with distinct unqualified names can go
+        // Xsl3 (P4): a serialized start tag with distinct unqualified names can go
         // directly to the sink. Retain the regular fixup/cache path for namespace,
         // duplicate, annotated and constructed output.
         internal bool TryWritePlainHeader(Streaming.StreamedDocument.Node node, List<Streaming.ShallowCopyPlan.Addition>? rule)
@@ -1236,7 +1236,7 @@ namespace Xsl3.Runtime
 
         private Streaming.ShallowCopyPlan? _copyPlan;
 
-        /// <summary>Xsl3 (P7): handle a proven copy-only subtree or request normal content dispatch.</summary>
+        /// <summary>Xsl3 (P4): handle a proven copy-only subtree or request normal content dispatch.</summary>
         public bool StartStreamedCopy(XPathNavigator navigator, int plan)
         {
             if (_seqwrt is XmlMergeSequenceWriter && navigator is Streaming.StreamedNavigator source &&

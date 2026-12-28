@@ -33,7 +33,7 @@ namespace Xsl3.IlGen
         LoopGate,                           // Filter's external predicate is checked before fetching each input item
         PullSequence,                       // Repeat a one-item runtime pull operation until it returns the empty sequence
         StreamedSimpleContent,              // A simple-content call can emit its input directly when constructing text
-        StreamedShallowCopy,                // Xsl3 (P7): proven copy-only descendant rules
+        StreamedShallowCopy,                // Xsl3 (P4): proven copy-only descendant rules
         StripAttributeCopy,                 // XsltCopyOf of a statically known attribute strips its type annotation
         IsReferenced,                       // True if the annotated global iterator is referenced at least once
     }
@@ -56,7 +56,7 @@ namespace Xsl3.IlGen
 
         MaxPosition = 2,                    // MaxPosition, int: Maximum position of the annotated iterator or length expression
 
-        CopyPlan = 2,                       // Xsl3 (P7): constant table index of the mode rules
+        CopyPlan = 2,                       // Xsl3 (P4): constant table index of the mode rules
         RtfText = 2,                        // SingleTextRtf, QilNode: Expression that constructs the text of the simple text Rtf
     }
 

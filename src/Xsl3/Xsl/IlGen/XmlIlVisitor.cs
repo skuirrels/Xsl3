@@ -3881,7 +3881,7 @@ namespace Xsl3.IlGen
             NestedVisitEnsureStack(ndCopy.Left);
             Debug.Assert(ndCopy.Left.XmlType!.IsNode);
 
-            // Xsl3 (P7): use the actual construction writer, including temporary result trees.
+            // Xsl3 (P4): use the actual construction writer, including temporary result trees.
             OptimizerPatterns patterns = OptimizerPatterns.Read(ndCopy);
             if (patterns.MatchesPattern(OptimizerPatternName.StreamedShallowCopy))
             {

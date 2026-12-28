@@ -439,7 +439,7 @@ internal sealed class StreamTee<T> : IDisposable where T : class
         {
             if (_disposed) return;
             _disposed = true;
-            Array.Fill(_positions, new ReaderPosition { Value = -1 });
+            foreach (ref var reader in _positions.AsSpan()) Interlocked.Exchange(ref reader.Value, -1);
             Array.Clear(_events);
             Array.Clear(_remaining);
             _first = _next;

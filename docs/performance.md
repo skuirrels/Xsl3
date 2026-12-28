@@ -1,5 +1,12 @@
 # Performance
 
+## Experimental streaming after 1.3.22
+
+The [Phase 7 measurements](plan/p7-production-evidence.md) compare parsing and
+transformation through the same public consumer. They include elapsed ranges,
+first output, full-process peak RSS, output hashes and reproduction instructions.
+Only the separate NativeAOT gate measures compliance with the strict memory budgets.
+
 ## Large key joins in 1.3.22
 
 The [XSLT 3.0 key join](../bench/corpus/xslt30/micro/keys.xsl) indexes

@@ -1,5 +1,10 @@
 # Conformance
 
+The [Phase 7 qualification report](plan/p7-production-evidence.md) accounts for
+all 2,712 strict streaming cases on the pinned suite, including the 16 outstanding
+failures. The development profile exercises experimental streaming separately
+from the ordinary conformance profile.
+
 The [1.1.4 P7F attribute-copy change](p7f-identity-allocation-2026-10-29.md) passes managed Release/Debug,
 upstream/differential, ordinary conformance, raw/reviewed S1/S2, strict/unstreamed, saved-style and
 NativeAOT regression gates. Existing fixtures, baselines and feature claims are unchanged; strict-forward

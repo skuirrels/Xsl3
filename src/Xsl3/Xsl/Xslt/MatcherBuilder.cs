@@ -347,7 +347,7 @@ namespace Xsl3.Xslt
             _allMatches.Clear();
         }
 
-        // Xsl3 (P7): include imported rules and #all when proving a whole mode safe to fuse.
+        // Xsl3 (P4): include imported rules and #all when proving a whole mode safe to fuse.
         internal IReadOnlyList<List<TemplateMatch>> CollectedPatterns => _allMatches;
 
         private void AddPatterns(List<TemplateMatch> matches)
