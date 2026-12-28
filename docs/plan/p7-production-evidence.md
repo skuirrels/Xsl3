@@ -1,10 +1,74 @@
-# Phase 7 streaming qualification after 1.3.22
+# Phase 7 streaming qualification for 1.4.0
 
 The reference is [v1.3.22](https://github.com/skuirrels/Xsl3/tree/0ed22971c9c07f8f705ced95a678f32b312e2da9).
 The [original acceptance criteria](p7-completion.md#requirements-and-evidence) apply.
 The tables below track successive candidates. Each comparison is specific to its own host.
 
-## Reviewed engine qualification
+## Release qualification
+
+[PR #76](https://github.com/skuirrels/Xsl3/pull/76) merged at `64c3b08` with the
+same tree as the independently reviewed `6969b3c`. [All seven CI jobs](https://github.com/skuirrels/Xsl3/actions/runs/52217986736)
+passed. The [Linux acceptance run](https://github.com/skuirrels/Xsl3/actions/runs/52217979625)
+passed all seven throughput targets with 126 matching outputs. The following
+100 MB results show the median of three runs. First output is shown for 1 MB,
+100 MB and 1 GB respectively. Input position refers to 100 MB.
+
+[Measurements, engine hashes and output fingerprints](p7-qualification-6969b3c.json)
+
+| Workload | Tree ms | Stream ms [range] | Stream/tree | Peak MiB stream/tree | First ms by input size | Input bytes then | Winner by median |
+|---|---:|---:|---:|---:|---:|---:|---|
+| identity | 2,852.1 | 2,368.3 [2,365.9–2,371.6] | 0.830 | 305.4/539.3 | 0.350 / 0.351 / 0.314 | 8,192 | Stream |
+| adjacent | 2,029.3 | 1,576.9 [1,572.8–1,578.2] | 0.777 | 306.9/700.5 | 6.438 / 6.425 / 6.381 | 356,352 | Stream |
+| accumulator | 4,504.1 | 2,970.6 [2,915.7–3,028.0] | 0.660 | 306.3/669.1 | 39.209 / 2,970.560 / 28,250.598 | 100,000,000 | Stream |
+| iterate | 2,235.7 | 1,668.9 [1,663.3–1,674.0] | 0.746 | 306.9/658.5 | 18.746 / 1,668.886 / 16,111.196 | 100,000,000 | Stream |
+| merge | 5,017.5 | 4,604.0 [4,603.4–4,620.5] | 0.918 | 307.0/631.1 | 7.579 / 7.754 / 7.657 | 122,880 | Stream |
+| fork | 2,377.1 | 2,298.4 [2,096.8–2,340.9] | 0.967 | 307.5/704.3 | 1.904 / 1.891 / 1.868 | 36,864 | Stream |
+| source-document | 2,869.0 | 2,331.0 [2,325.4–2,334.5] | 0.812 | 306.0/540.5 | 0.385 / 0.401 / 0.348 | 8,192 | Stream |
+
+The separate NativeAOT runs passed all 32 memory checks with 96 matching
+outputs. Maximum process RSS was 17,469,440 bytes for 200 MiB input (fork,
+20 MiB limit) and 32,223,232 bytes for 2 GiB input (overlap-values, 200 MiB
+limit). Maximum live managed samples after execution were 281,824 and
+281,832 bytes respectively. The JIT process peaks above have separate runtime
+costs and are outside those NativeAOT limits.
+
+### Same-host comparisons against 1.3.22
+
+The [second Linux run](https://github.com/skuirrels/Xsl3/actions/runs/52218473333)
+verified 60 outputs. On this AMD host, fork took 19.2% less time than streaming
+on 1.3.22 but 16.6% more than tree execution on 1.4.0. Each table uses the
+same 100 MB input for each version of a workload. Tree columns refer to 1.4.0.
+
+[Raw observations, engine hashes and verified outputs](p7-linux-6969b3c.json)
+
+| Workload | 1.3.22 stream | 1.4.0 stream [range] | Tree | Stream/tree | Peak MiB stream/tree | First output ms | Input bytes then | Winner by median |
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+| identity | 2,716.1 | 2,025.9 [1,959.8–2,089.4] | 2,442.0 | 0.830 | 80.9/354.9 | 0.319 | 8,192 | Stream |
+| accumulator | 2,798.2 | 2,475.9 [2,397.0–2,577.2] | 3,003.2 | 0.824 | 82.1/429.1 | 2,475.904 | 100,000,000 | Stream |
+| merge | 4,314.4 | 3,937.0 [3,736.3–4,013.1] | 4,982.1 | 0.790 | 82.6/355.5 | 7.492 | 122,880 | Stream |
+| fork | 2,771.0 | 2,238.2 [2,168.2–2,305.1] | 1,919.3 | 1.166 | 83.2/462.6 | 1.803 | 36,864 | Tree |
+| source-document | 2,732.5 | 2,001.6 [1,949.9–2,070.4] | 2,349.1 | 0.852 | 81.8/359.6 | 0.317 | 8,192 | Stream |
+
+The macOS arm64 comparison verified 84 outputs. Streaming beat tree execution
+by median on all seven workloads. Adjacent and iterate did not improve over
+1.3.22 streaming. Their ranges overlap across versions.
+
+[Raw observations, engine hashes and verified outputs](p7-macos-6969b3c.json)
+
+| Workload | 1.3.22 stream | 1.4.0 stream [range] | Tree | Stream/tree | Peak MiB stream/tree | First output ms | Input bytes then | Winner by median |
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+| identity | 2,070.8 | 1,579.5 [1,572.4–1,588.7] | 1,801.5 | 0.877 | 87.5/368.9 | 0.131 | 8,192 | Stream |
+| adjacent | 1,014.5 | 1,020.5 [1,012.2–1,022.3] | 1,262.0 | 0.809 | 88.6/494.6 | 3.903 | 356,352 | Stream |
+| accumulator | 1,979.5 | 1,823.7 [1,807.4–1,832.9] | 2,262.9 | 0.806 | 88.7/439.0 | 1,823.674 | 100,000,000 | Stream |
+| iterate | 1,090.6 | 1,092.0 [1,091.9–1,103.1] | 1,204.1 | 0.907 | 88.8/433.8 | 1,092.019 | 100,000,000 | Stream |
+| merge | 3,027.4 | 2,660.6 [2,638.2–2,683.8] | 3,196.5 | 0.832 | 88.4/376.3 | 3.708 | 122,880 | Stream |
+| fork | 1,686.1 | 1,134.4 [1,113.5–1,166.1] | 1,324.4 | 0.857 | 89.4/477.9 | 0.729 | 36,864 | Stream |
+| source-document | 2,083.0 | 1,582.3 [1,579.3–1,598.6] | 1,804.1 | 0.877 | 87.9/369.6 | 0.167 | 8,192 | Stream |
+
+See [methodology](#how-to-read-the-results) and [reproduction](#reproduction).
+The following development runs document earlier stages of qualification.
+
+## Earlier engine qualification
 
 [Linux acceptance on 39d01f1](https://github.com/skuirrels/Xsl3/actions/runs/52211157270)
 passed 7/7 throughput comparisons and verified all 126 benchmark observations.
@@ -29,7 +93,7 @@ Fork has the widest spread. On a different Linux runner it was slower than tree
 even though it improved against the previous streaming engine. See the
 [paired comparisons](#independent-review-and-linux-controls-for-39d01f1).
 The qualification above predates the change to public selection. The benchmark
-explicitly exercises both paths. The final PR must independently pass the gates.
+explicitly exercises both paths. The release qualification above covers the final PR.
 
 ## How to read the results
 
@@ -46,7 +110,7 @@ only within a run. RSS in these tables is the median of full-process peaks measu
 parent. The separate NativeAOT memory tests apply the original absolute process and managed
 heap limits to all 16 workloads. Neither table subtracts startup memory.
 
-### Released engine
+### 1.3.22 reference engine
 
 [Original Linux run on v1.3.22](https://github.com/skuirrels/Xsl3/actions/runs/52201101504)
 completed all 126 independent output checks. Three 100 MB throughput targets passed.

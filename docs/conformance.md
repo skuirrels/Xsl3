@@ -8,7 +8,7 @@ capability case, `system-property-013`, requires a processor without streaming.
 Its positive counterpart, `system-property-012`, now passes in both reports.
 Only the analysis profile enables the posture and sweep testing hook.
 
-| Check after 1.3.22 | Passed | Failed | Skipped | Unmatched expected codes |
+| 1.4.0 streaming checks | Passed | Failed | Skipped | Unmatched expected codes |
 |---|---:|---:|---:|---:|
 | Strict streaming on .NET 10, Release or Debug | 2,697 | 15 | 0 | 0 |
 | Strict legacy API with saved sampling | 2,697 | 15 | 0 | 0 |

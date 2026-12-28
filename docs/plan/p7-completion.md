@@ -1,7 +1,7 @@
 # P7 completion
 
-> **Streaming after 1.3.22**. See [qualification and measurements](p7-production-evidence.md)
-> and the [handoff](p7-handoff.md) for the development branch. The original requirements
+> **Streaming in 1.4.0**. See [qualification and measurements](p7-production-evidence.md)
+> and the [handoff](p7-handoff.md) for the supported defaults. The original requirements
 > remain in force. Earlier release and integration notes below describe historical revisions.
 
 **Source-stack integration, 6 November 2026:** draft PR #40 now adds the qualified

@@ -1,10 +1,10 @@
 # P7 agent handoff
 
-## Qualification resumed after 1.3.22
+## 1.4.0 qualification complete
 
 See the [new measurements and failure reassessment](p7-production-evidence.md).
-The candidate uses forward execution by default for eligible Strict input.
-It preserves all original acceptance thresholds. The [reviewed engine run](https://github.com/skuirrels/Xsl3/actions/runs/52211157270)
+[PR #76](https://github.com/skuirrels/Xsl3/pull/76) enables streaming and uses forward execution by default for eligible Strict input.
+It preserves all original acceptance thresholds. The [reviewed engine run](https://github.com/skuirrels/Xsl3/actions/runs/52217979625)
 passed 32 memory and seven throughput targets. Fork has host-dependent timing.
 Two alternative waiting policies failed to improve reliably and are excluded. The 1.3.22 tag
 uses experimental opt-in. Earlier entries below describe historical revisions.

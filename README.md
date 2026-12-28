@@ -10,25 +10,26 @@ intermediate representation) and is growing it into a conformant XSLT 3.0 / XPat
 faster than stock on XSLT 1.0 and aims to be clearly faster than SaxonCS on 2.0/3.0.
 The full design is in [SPEC.md](SPEC.md).
 
-> **1.3.22 supports .NET 11 applications.** XSLT 1.0 behaves as stock `System.Xml.Xsl`.
+> **1.4.0 supports .NET 11 applications.** XSLT 1.0 behaves as stock `System.Xml.Xsl`.
 > XSLT 2.0 and XPath 3.1 are implemented. Schema awareness is available through
 > `XsltSettings.SchemaAware`. Find the packages on NuGet
 > ([Xsl3](https://www.nuget.org/packages/Xsl3), [Xsl3.Build](https://www.nuget.org/packages/Xsl3.Build),
 > [Xsl3.Cli](https://www.nuget.org/packages/Xsl3.Cli)) and on [GitHub](https://github.com/skuirrels/Xsl3/releases).
 
-Version 1.3.22 speeds up repeated `xsl:key` lookups. In the XSLT 3.0
-order benchmark on macOS and Linux, joins on 10,000 to 44,000 orders took
-about 11–15% less time than 1.3.21, including XML parsing and output.
-These transforms allocated 26–27% fewer managed bytes.
-See the [performance measurements](docs/performance.md).
+**1.4.0 adds support for XSLT 3.0 streaming.** When a newly compiled stylesheet
+requests streaming, the default Strict policy reads eligible XML inputs as
+they arrive. Ordinary stylesheets and existing XDM trees keep their tree path.
+Set `XsltSettings.StreamedExecution = false` before compilation to opt out.
+See the [working example](docs/getting-started.md#streaming-xml) and
+[migration guide](docs/migration.md#streaming-after-1322).
 
-The development branch streams eligible XML inputs by default when a stylesheet
-requests streaming. See the [working example and opt-outs](docs/getting-started.md#streaming-xml)
-and [Phase 7 benchmarks](docs/plan/p7-production-evidence.md). Version 1.3.22 still
-requires `XsltSettings.StreamedExecution = true` or `XSL3_STREAM_STRICT=1` for experimental use.
+On the [Linux qualification run](docs/plan/p7-production-evidence.md), streaming
+took 3.3–34.0% less time than tree execution across seven 100 MB workloads.
+A separate Linux comparison found fork 16.6% slower than tree. Benchmark on
+your target host if you rely on `xsl:fork`.
 
 Update `Xsl3`, `Xsl3.Build` and `Xsl3.Cli` together and regenerate saved stylesheets with matching
-packages. See the [changelog](CHANGELOG.md), [1.3.22 release notes](docs/releases/1.3.22.md) and
+packages. See the [changelog](CHANGELOG.md), [1.4.0 release notes](docs/releases/1.4.0.md) and
 [Phase 7 handoff](docs/plan/p7-handoff.md).
 
 ## Current Status
@@ -50,7 +51,7 @@ in [docs/performance.md](docs/performance.md). See the [P7H evidence](docs/p7h-d
 | W3C xslt30-test, XSLT 3.0 profile (P3 exit: ≥ 95%; Hardening: ≥ 99%), schema-aware since P6 | 8,850 passed, 18 failed, 41 not run (99.8%) |
 | P7B reviewed posture/sweep and static-diagnostic/result gates (analysis only) | 1,000 / 1,000 and 155 / 155, Release and Debug; original upstream results retained separately |
 | P7 strict-forward conformance | 2,697 of 2,712 passed (99.45%), 15 retained failures, zero skips and zero unmatched expected error codes |
-| P7 reference benchmarks on [39d01f1](https://github.com/skuirrels/Xsl3/actions/runs/52211157270) | 7/7 throughput targets, 32/32 native memory checks and 126 matching benchmark outputs. Fork varies by host. |
+| P7 reference benchmarks on [6969b3c](https://github.com/skuirrels/Xsl3/actions/runs/52217979625) | 7/7 throughput targets, 32/32 native memory checks and 126 matching benchmark outputs. Fork varies by host. |
 | xslt30-test sets for `xsl:evaluate` and serialization (P5 exit: ≥ 98%) | 454 of 457 (99.3%): `evaluate` 42 / 42, `output` 218 / 221, `character-map` 29 / 29, `result-document` 140 / 140, `disable-output-escaping` 25 / 25 |
 | XSLT 1.0 speed against stock (P4 exit: ≥ 1.2×, never slower) | 1.38× geometric mean, 1.11× to 2.2× per benchmark, html-report 206× ([docs/performance.md](docs/performance.md)) |
 | XSLT 3.0 rewrites of the 1.0 benchmarks against the 1.0 originals on stock (target ≤ 1×) | 0.71× to 0.96× ([docs/performance.md](docs/performance.md)) |
