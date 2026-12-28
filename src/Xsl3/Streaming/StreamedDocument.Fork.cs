@@ -96,7 +96,7 @@ internal sealed partial class StreamedDocument
 
     // Source frames continue to advance, so an event freezes their metadata and phase flags.
     // The original frame supplies identity/provenance, not mutable navigation state.
-    private class ForkHeader(Node node)
+    private readonly struct ForkHeader(Node node, bool projected = false)
     {
         internal readonly Node Original = node.Original ?? node;
         // Original already supplies provenance. Its name/text data is immutable after
@@ -111,10 +111,10 @@ internal sealed partial class StreamedDocument
         // Prongs may own atomized arrays and private schema annotations.
         internal readonly Attribute[] Attributes = node.Attributes;
         internal readonly Namespace[] Namespaces = node.Namespaces;
-        internal readonly IXmlSchemaInfo? SchemaInfo = node.Schema;
-        internal readonly bool Empty = node.EmptyElement, Ended = node.Ended, Started = node.ChildrenStarted,
-            Consumed = node.Consumed, Skipped = node.Skipped, NoNext = node.NoNext;
-        internal readonly long FirstChild = node.FirstChild;
+        internal readonly IXmlSchemaInfo? SchemaInfo = projected ? null : node.Schema;
+        internal readonly bool Empty = node.EmptyElement, Ended = !projected && node.Ended, Started = !projected && node.ChildrenStarted,
+            Consumed = !projected && node.Consumed, Skipped = !projected && node.Skipped, NoNext = !projected && node.NoNext;
+        internal readonly long FirstChild = projected ? -1 : node.FirstChild;
 
         internal Node Create(Node? parent, bool boundary, XmlNameTable? names = null)
         {
@@ -182,11 +182,15 @@ internal sealed partial class StreamedDocument
         }
     }
 
-    private sealed class ForkEvent(Node node, bool end) : ForkHeader(node)
+    // Projected untyped frames already own immutable names, text, attributes
+    // and identity. Publish that same reference for the opening and closing
+    // events. A nested view or a typed event still freezes its own metadata.
+    private interface IForkEvent { }
+
+    private sealed class ForkEvent(Node node, bool end) : IForkEvent
     {
-        internal ForkHeader Header => this;
+        internal readonly ForkHeader Header = new(node);
         internal readonly bool End = end;
-        internal long Number => Original.Number;
     }
 
     internal bool CanFork(Node boundary)
@@ -253,13 +257,13 @@ internal sealed partial class StreamedDocument
             return current;
         }
 
-        private ForkEvent? Read()
+        private IForkEvent? Read()
         {
             Node? node = ReadNode(out bool end);
-            return node == null ? null : new(node, end);
+            return node == null ? null : new ForkEvent(node, end);
         }
 
-        private bool ReadProjected(ref ForkProngs.SourceBatch<ForkEvent> batch)
+        private bool ReadProjected(ref ForkProngs.SourceBatch<IForkEvent> batch)
         {
             while (batch.TryScan())
             {
@@ -270,7 +274,8 @@ internal sealed partial class StreamedDocument
                 }
                 Node? node = ReadNode(out bool end);
                 if (node == null) return true;
-                if (_projection!.Keep(node, end)) batch.Append(new(node, end));
+                if (_projection!.Keep(node, end))
+                    batch.Append(node.Original == null && node.Schema == null ? node : new ForkEvent(node, end));
                 else if (!end) _source.BeginProjectedDiscard(node);
             }
             return false;
@@ -283,7 +288,7 @@ internal sealed partial class StreamedDocument
             ArgumentNullException.ThrowIfNull(bodies);
             if (_ran) throw new InvalidOperationException("A forward fork source can only run once");
             _ran = true;
-            var prongs = new Action<StreamTee<ForkEvent>.Reader, CancellationToken>[bodies.Count];
+            var prongs = new Action<StreamTee<IForkEvent>.Reader, CancellationToken>[bodies.Count];
             for (int i = 0; i < prongs.Length; i++)
             {
                 Action<StreamedNavigator, CancellationToken> body = bodies[i];
@@ -313,7 +318,7 @@ internal sealed partial class StreamedDocument
         }
     }
 
-    private StreamedDocument(StreamedDocument source, ForkHeader[] headers, StreamTee<ForkEvent>.Reader input, CancellationToken cancellation)
+    private StreamedDocument(StreamedDocument source, ForkHeader[] headers, StreamTee<IForkEvent>.Reader input, CancellationToken cancellation)
     {
         _reader = new ForkEventReader(headers[^1], input);
         _ownsReader = true;
@@ -346,11 +351,11 @@ internal sealed partial class StreamedDocument
         {
             Check();
             if (!reader.Read()) throw PositionError();
-            ForkEvent item = reader.Current!;
-            if (item.End)
+            Node item = reader.Position;
+            if (reader.End)
             {
                 if (item.Number != node.Number) continue;
-                node.Schema = Schema(item.SchemaInfo) ?? node.Schema;
+                node.Schema = Schema(reader.Annotation) ?? node.Schema;
                 node.Ended = true;
                 return value?.ToString() ?? first;
             }
@@ -374,19 +379,17 @@ internal sealed partial class StreamedDocument
             _current = Root;
             return;
         }
-        ForkEvent item = reader.Current!;
-        ForkHeader header = item.Header;
-        if (item.End)
+        if (reader.End)
         {
             Node current = _open[^1];
-            if (current.Number != header.Original.Number) throw PositionError();
-            current.Schema = Schema(header.SchemaInfo) ?? current.Schema;
+            if (current.Number != reader.Position.Number) throw PositionError();
+            current.Schema = Schema(reader.Annotation) ?? current.Schema;
             current.Ended = current.ChildrenStarted = true;
             _current = current;
             return;
         }
         Node parent = _open[^1];
-        Node node = header.CreateFresh(parent, NameTable);
+        Node node = reader.Header.CreateFresh(parent, NameTable);
         parent.ChildrenStarted = true;
         if (parent.FirstChild < 0) parent.FirstChild = node.Number;
         _number = Math.Max(_number, node.Number);
@@ -395,43 +398,49 @@ internal sealed partial class StreamedDocument
     }
 
     /// <summary>Projects logical events into the existing streamed document parser without serializing XML.</summary>
-    private sealed class ForkEventReader(ForkHeader boundary, StreamTee<ForkEvent>.Reader input) : XmlReader
+    private sealed class ForkEventReader(ForkHeader boundary, StreamTee<IForkEvent>.Reader input) : XmlReader
     {
         private readonly NameTable _names = new();
         private ReadState _state;
         private int _attribute = -1;
         private bool _attributeValue;
         private long _skipNumber;
-        private Predicate<ForkEvent>? _skipEnd;
-        internal ForkEvent? Current;
-        private ForkHeader Header => Current?.Header ?? boundary;
+        private Predicate<IForkEvent>? _skipEnd;
+        private readonly ForkHeader _boundary = boundary;
+        private long _newest = boundary.Original.Number;
+        private ForkEvent? _captured;
+        internal Node Position = boundary.Original;
+        internal ForkHeader Header => _captured?.Header ?? (Positioned ? new ForkHeader(Position, projected: true) : _boundary);
+        internal IXmlSchemaInfo? Annotation => _captured?.Header.SchemaInfo;
+        internal bool End;
+        private bool Positioned => _state == ReadState.Interactive;
         private bool NamespaceAttribute => _attribute >= Header.Attributes.Length;
         private Attribute Attribute => Header.Attributes[_attribute];
         private Namespace Namespace => Header.Namespaces[_attribute - Header.Attributes.Length];
         public override XmlNameTable NameTable => _names;
         public override ReadState ReadState => _state;
         public override bool EOF => _state == ReadState.EndOfFile;
-        public override int AttributeCount => Current is { End: false, Header.Kind: XPathNodeType.Element }
+        public override int AttributeCount => Positioned && !End && Header.Kind == XPathNodeType.Element
             ? Header.Attributes.Length + Header.Namespaces.Length : 0;
         public override string BaseURI => Header.BaseUri;
         public override string XmlLang => Header.Language;
         public override XmlSpace XmlSpace => Header.Kind == XPathNodeType.SignificantWhitespace ? XmlSpace.Preserve : XmlSpace.None;
-        public override bool IsEmptyElement => _attribute < 0 && Current is { End: false } && Header.Empty;
-        public override int Depth => Current is null ? 0 : Header.Original.Depth + (_attributeValue ? 2 : _attribute >= 0 ? 1 : 0);
+        public override bool IsEmptyElement => _attribute < 0 && Positioned && !End && Header.Empty;
+        public override int Depth => !Positioned ? 0 : Header.Original.Depth + (_attributeValue ? 2 : _attribute >= 0 ? 1 : 0);
         public override IXmlSchemaInfo? SchemaInfo => _attribute >= 0 ? NamespaceAttribute ? null : Attribute.Schema : Header.SchemaInfo;
-        public override string LocalName => _attributeValue || Current is null ? "" : _names.Add(_attribute >= 0 ? NamespaceAttribute
+        public override string LocalName => _attributeValue || !Positioned ? "" : _names.Add(_attribute >= 0 ? NamespaceAttribute
             ? Namespace.Prefix.Length == 0 ? "xmlns" : Namespace.Prefix : Attribute.LocalName : Header.LocalName);
-        public override string Prefix => _attributeValue || Current is null ? "" : _names.Add(_attribute >= 0 ? NamespaceAttribute
+        public override string Prefix => _attributeValue || !Positioned ? "" : _names.Add(_attribute >= 0 ? NamespaceAttribute
             ? Namespace.Prefix.Length == 0 ? "" : "xmlns" : Attribute.Prefix : Header.Prefix);
-        public override string NamespaceURI => _attributeValue || Current is null ? "" : _names.Add(_attribute >= 0 ? NamespaceAttribute
+        public override string NamespaceURI => _attributeValue || !Positioned ? "" : _names.Add(_attribute >= 0 ? NamespaceAttribute
             ? "http://www.w3.org/2000/xmlns/" : Attribute.Namespace : Header.Namespace);
         public override string Value => _attribute >= 0 ? NamespaceAttribute ? Namespace.Uri : Attribute.Value : Header.Text;
         public override bool HasValue => NodeType is XmlNodeType.Text or XmlNodeType.Whitespace or XmlNodeType.SignificantWhitespace
             or XmlNodeType.Comment or XmlNodeType.ProcessingInstruction or XmlNodeType.Attribute;
         public override XmlNodeType NodeType => _attributeValue ? XmlNodeType.Text : _attribute >= 0 ? XmlNodeType.Attribute
-            : Current is null ? XmlNodeType.None : Header.Kind switch
+            : !Positioned ? XmlNodeType.None : Header.Kind switch
             {
-                XPathNodeType.Element => Current.End ? XmlNodeType.EndElement : XmlNodeType.Element,
+                XPathNodeType.Element => End ? XmlNodeType.EndElement : XmlNodeType.Element,
                 XPathNodeType.Text => XmlNodeType.Text,
                 XPathNodeType.Whitespace => XmlNodeType.Whitespace,
                 XPathNodeType.SignificantWhitespace => XmlNodeType.SignificantWhitespace,
@@ -444,12 +453,28 @@ internal sealed partial class StreamedDocument
         {
             if (_state is ReadState.Closed or ReadState.EndOfFile) return false;
             _attribute = -1; _attributeValue = false;
-            Current = input.Read();
-            if (Current is null || Current.Kind == XPathNodeType.Root)
+            IForkEvent? token = input.Read();
+            if (token is Node node)
             {
-                Current = null; _state = ReadState.EndOfFile;
+                // Start events have strictly increasing source numbers. Only
+                // closing events revisit a number, even across projected gaps.
+                End = node.Number <= _newest;
+                Position = node;
+                _captured = null;
+            }
+            else if (token is ForkEvent captured)
+            {
+                End = captured.End;
+                Position = captured.Header.Original;
+                _captured = captured;
+            }
+            if (token == null || Position.Kind == XPathNodeType.Root)
+            {
+                Position = _boundary.Original; _captured = null;
+                _state = ReadState.EndOfFile;
                 return false;
             }
+            if (!End) _newest = Position.Number;
             _state = ReadState.Interactive;
             return true;
         }
@@ -457,12 +482,13 @@ internal sealed partial class StreamedDocument
         public override void Skip()
         {
             if (ReadState != ReadState.Interactive) return;
-            if (Current is { End: false, Header.Kind: XPathNodeType.Element, Header.Empty: false })
+            if (!End && Position.Kind == XPathNodeType.Element && !(_captured?.Header.Empty ?? Position.EmptyElement))
             {
-                _skipNumber = Header.Original.Number;
-                Current = input.ReadUntilImmutable(_skipEnd ??= item => item.End && item.Number == _skipNumber);
-                if (Current is null)
+                _skipNumber = Position.Number;
+                if (input.ReadUntilImmutable(_skipEnd ??= item => (item is Node node
+                    ? node.Number : ((ForkEvent)item).Header.Original.Number) == _skipNumber) == null)
                 {
+                    Position = _boundary.Original; _captured = null;
                     _state = ReadState.EndOfFile;
                     return;
                 }
@@ -554,7 +580,7 @@ internal sealed partial class StreamedDocument
         public override void ResolveEntity() => throw new InvalidOperationException("Logical fork events contain no entity references");
         public override void Close()
         {
-            _state = ReadState.Closed; Current = null; input.Dispose();
+            _state = ReadState.Closed; Position = _boundary.Original; _captured = null; input.Dispose();
         }
     }
 }

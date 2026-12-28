@@ -15,7 +15,7 @@ namespace Xsl3.Streaming;
 /// <summary>One forward reader and its open ancestor stack, with subtree replay only for explicit grounding.</summary>
 internal sealed partial class StreamedDocument : IXPathNavigable, IDisposable
 {
-    internal sealed class Node(long number, XPathNodeType kind, Node? parent)
+    internal sealed class Node(long number, XPathNodeType kind, Node? parent) : IForkEvent
     {
         internal readonly long Number = number;
         internal readonly XPathNodeType Kind = kind;
@@ -506,7 +506,7 @@ internal sealed partial class StreamedDocument : IXPathNavigable, IDisposable
     private Node Child(XPathNodeType kind)
     {
         Node parent = _open[^1];
-        Node? original = (_reader as ForkEventReader)?.Current?.Header.Original;
+        Node? original = (_reader as ForkEventReader)?.Position;
         long number = original?.Number ?? _number + 1;
         _number = Math.Max(_number, number);
         var node = new Node(number, kind, parent) { Original = original, BaseUri = _reader.BaseURI, Language = _reader.XmlLang };

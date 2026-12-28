@@ -22,7 +22,8 @@ internal static class ShallowCopyAnalysis
             if (match.NodeKind == XmlNodeKindFlags.Document) continue;
             // Compiling an earlier template may already have removed xsl:sort
             // from its apply-templates. Require its original static verdict too.
-            if (compiler.StreamabilityResults?.TryGetValue(match.Template, out var verdict) != true || !verdict.Guaranteed ||
+            if (compiler.StreamabilityResults == null || !compiler.StreamabilityResults.TryGetValue(match.Template, out var verdict) ||
+                !verdict.Guaranteed ||
                 match.NodeKind != XmlNodeKindFlags.Element || match.QName is not { } name ||
                 match.Condition != null || !seen.Add((name.LocalName, name.NamespaceUri)) ||
                 match.Template.V2?.As != null || match.Template.Content is not [{ NodeType: XslNodeType.Copy } instruction] ||
