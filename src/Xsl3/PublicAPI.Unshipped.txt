@@ -1,1 +1,3 @@
 #nullable enable
+Xsl3.XsltSettings.StreamingForkThresholdBytes.get -> int
+Xsl3.XsltSettings.StreamingForkThresholdBytes.set -> void

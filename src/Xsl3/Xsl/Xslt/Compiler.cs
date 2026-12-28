@@ -50,6 +50,7 @@ namespace Xsl3.Xslt
         public XmlQualifiedName? InitialFunction; // Xsl3: the initial function (XSLT 3.0 §2.3.4), with its arity
         public int InitialFunctionArity;
         public bool InitialSourceSelection; // reader, stream or URI selection separate from the global context
+        internal int InitialForkThresholdBytes { get; private set; }
         public bool StreamedInitialMode; // selected entry mode can receive a forward input
         public bool InitialMatchSelection; // Xsl3: apply templates to the items of the parameter InitialFunctionArguments.Selection
         // Xsl3: extension functions registered through the 3.0 API (XsltCompiler.RegisterExtensionFunction), by name and arity.
@@ -178,6 +179,10 @@ namespace Xsl3.Xslt
                 StreamedInitialMode = Settings.UseStreamedExecution && actual != null && ModeDecls.TryGetValue(actual, out ModeDecl? declaration)
                     && declaration.Attributes.GetValueOrDefault("streamable") is "yes" or "true" or "1"
                     && (StreamabilityResults == null || !System.Linq.Enumerable.Any(StreamabilityResults.Values, verdict => !verdict.Guaranteed));
+                if (InitialSourceSelection && StreamedInitialMode && Settings.StreamingForkThresholdBytes > 0
+                    && Settings.StreamedExecutionOverride == null
+                    && actual != null && !ModeDecls[actual].Attributes.ContainsKey("use-accumulators") && HasInitialFork(actual))
+                    InitialForkThresholdBytes = Settings.StreamingForkThresholdBytes;
                 if (InitialSourceSelection || StreamedInitialMode)
                 {
                     XslNode start = StartApplyTemplates!;
@@ -197,6 +202,35 @@ namespace Xsl3.Xslt
             qil = QilGenerator.CompileStylesheet(this);
             SortErrors();
             return CompilerErrorColl;
+        }
+
+        // Only a unique root rule with an unconditional fork can justify grounding
+        // the principal input. A fork in another mode or an external document cannot.
+        private bool HasInitialFork(QilName mode)
+        {
+            Template? root = null;
+            foreach (ProtoTemplate candidate in AllTemplates)
+            {
+                if (candidate is not Template { Match: not null } rule) continue;
+                if (rule.V2?.AllModes != true && !(rule.V2?.Modes?.Contains(mode) ?? rule.Mode == mode)) continue;
+                if (root != null || rule.Match.Trim() != "/") return false;
+                root = rule;
+            }
+            if (root == null) return false;
+            XslNode node = root;
+            while (node.V2?.IsFork != true)
+            {
+                XslNode? child = null;
+                foreach (XslNode instruction in node.Content)
+                {
+                    if (instruction.NodeType is XslNodeType.Nop or XslNodeType.LiteralAttribute or XslNodeType.Param) continue;
+                    if (child != null || instruction.NodeType is not (XslNodeType.List or XslNodeType.LiteralElement)) return false;
+                    child = instruction;
+                }
+                if (child == null) return false;
+                node = child;
+            }
+            return node.Content.Count >= 2;
         }
 
         public Stylesheet CreateStylesheet()

@@ -10,6 +10,26 @@ namespace Xsl3.Runtime;
 
 public sealed partial class XmlQueryContext
 {
+    private bool _smallFork;
+    internal bool IsSmallForkRoot(XPathItem focus) => _smallFork && focus is XPathNavigator node
+        && _initialSelection?.IsSamePosition(node) == true;
+
+    private static bool IsSmallForkInput(Streaming.InitialSource source)
+    {
+        if (source.ForkThresholdBytes == 0 || source.Input is not Stream stream) return false;
+        try
+        {
+            if (!stream.CanSeek) return false;
+            long position = stream.Position, length = stream.Length;
+            return position >= 0 && length > position && length - position < source.ForkThresholdBytes;
+        }
+        catch (Exception error) when (error is NotSupportedException or IOException or InvalidOperationException or UnauthorizedAccessException)
+        {
+            // Length is a hint. Never seek or consume input to discover it.
+            return false;
+        }
+    }
+
     private static XmlReaderSettings InputReaderSettings(XmlResolver resolver, bool xslt2) => new()
     {
         NameTable = new NameTable(),
@@ -45,6 +65,8 @@ public sealed partial class XmlQueryContext
         if (_initialSource == null) return DefaultDataSource;
         XmlQueryRuntime.Cancellation.ThrowIfCancellationRequested();
 
+        _smallFork = _runtime.StreamedInitialMode && IsSmallForkInput(_initialSource);
+        bool forward = _runtime.StreamedInitialMode && !_smallFork;
         object input = _initialSource.Input;
         XmlReader? reader = input as XmlReader;
         Stream? ownedStream = null;
@@ -91,7 +113,7 @@ public sealed partial class XmlQueryContext
             }
             reader = ScopePositionedReader(reader, ref ownsReader);
             XmlReader filtered = WhitespaceRuleReader.CreateReader(reader, _wsRules, Tree.CompactDocument.StripInputAnnotations);
-            if (_runtime.StreamedInitialMode)
+            if (forward)
             {
                 var chain = new Streaming.StreamedInputReader(filtered, ownsReader, XmlQueryRuntime.Cancellation,
                     Tree.CompactDocument.StripInputAnnotations);
@@ -108,14 +130,14 @@ public sealed partial class XmlQueryContext
                 if (uri != null) _runtime.Documents.Cache(uri, _initialSelection);
             }
             Streaming.StreamingExecutionCapture.RecordSource(Streaming.StreamingExecutionCapture.SourceKind.Initial,
-                _runtime.StreamedInitialMode, _initialSelection);
+                forward, _initialSelection);
             completed = true;
             return _initialSelection;
         }
         catch (Exception error) when (XmlException.IsCatchableException(error))
         {
             Streaming.StreamingExecutionCapture.RecordSourceFailure(Streaming.StreamingExecutionCapture.SourceKind.Initial,
-                _runtime.StreamedInitialMode);
+                forward);
             if (error is Xsl3.Xdm.XdmException or OperationCanceledException) throw;
             DocumentResources.RethrowReadControlError(error);
             throw new Xsl3.Xdm.XdmException("FODC0002", $"Could not read the initial source: {error.Message}");

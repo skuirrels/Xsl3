@@ -39,7 +39,9 @@ public sealed partial class XsltLibrary
             throw new ArgumentOutOfRangeException(nameof(capacity));
         if (prongs.Count == 0) return;
         PreparedForkBindings prepared = PrepareForkBindings(prongs);
-        if (serialGrounded && prepared.Sources.Count == 0)
+        // A small grounded initial document needs neither a tee nor worker
+        // threads. Keep prong order and refuse the shortcut for live captures.
+        if (prepared.Sources.Count == 0 && (serialGrounded || _runtime.ExternalContext.IsSmallForkRoot(focus)))
         {
             for (int i = 0; i < prongs.Count; i++)
             {

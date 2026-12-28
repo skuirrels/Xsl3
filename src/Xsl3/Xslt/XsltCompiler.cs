@@ -493,7 +493,8 @@ namespace Xsl3
                 t.InitialSourceSelection = true;
                 t.InitialParameters = initialParameters;
             }, raw);
-            return new Run(unit, new Streaming.InitialSource(input, baseUri, GlobalContextItem?.Navigator ?? XslCompiledTransform.AbsentInput), arguments);
+            return new Run(unit, new Streaming.InitialSource(input, baseUri, GlobalContextItem?.Navigator ?? XslCompiledTransform.AbsentInput,
+                unit.InitialForkThresholdBytes), arguments);
         }
 
         private Run PrepareApply(XdmValue selection, QName? mode, IDictionary<QName, XdmValue>? parameters, IDictionary<QName, XdmValue>? tunnelParameters, bool raw)

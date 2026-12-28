@@ -238,6 +238,7 @@ namespace Xsl3
             {
                 _compilerErrorColl = compiler.Compile(stylesheet, stylesheetResolver, originalStylesheetResolver, out _qil);
             }
+            InitialForkThresholdBytes = compiler.InitialForkThresholdBytes;
             if (_qil != null) _qil.CompactTree = UseCompactTree;
             if (Xsl3.XPath31.ConstantPool.Compilation is { } constants) constants.SchemaContext = compiler.Schemas;
         }
@@ -368,6 +369,7 @@ namespace Xsl3
         /// </summary>
         internal bool InitialMatchSelection { get; set; }
         internal bool InitialSourceSelection { get; set; }
+        internal int InitialForkThresholdBytes { get; private set; }
 
         /// <summary>
         /// Xsl3: an input that stands for none: an initial named template then has no context item, and an initial mode

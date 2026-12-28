@@ -120,7 +120,7 @@ Writing to a stream avoids accumulating the complete result in memory.
 
 | Setting at compilation | Effect on eligible input |
 |---|---|
-| Default (`Streamability = Strict`, `StreamedExecution = null`) | Read forward. Reject non-guaranteed declarations with `XTSE3430`. |
+| Default (`Streamability = Strict`, `StreamedExecution = null`) | Read forward except for eligible small fork inputs described below. Reject non-guaranteed declarations with `XTSE3430`. |
 | `Streamability = Fallback`, `StreamedExecution = null` | Allow fallback and use trees. |
 | `StreamedExecution = true` or `false` | Request forward input or force trees for this stylesheet. Static checks still apply. |
 
@@ -130,6 +130,21 @@ fails the streamability check uses a tree. An eligible sibling can still stream.
 For a null setting the process switch `XSL3_STREAM_STRICT=1` or `0` overrides the
 default with forward or tree execution respectively. Saved stylesheets retain the compiled
 choice. The system property `xsl:supports-streaming` reports processor capability.
+
+For an automatically streamed mode whose only matching rule is a root template
+with an unconditional multi-prong `xsl:fork`, the XSLT 3.0 `ApplyTemplates(Stream, …)`
+overloads use a tree and run the prongs in order when **fewer than 100,000 bytes**
+remain. This avoids starting workers for small documents. A literal result wrapper
+around the fork is supported. Modes with accumulator bindings, ambiguous rules or
+conditional forks retain their existing execution path.
+
+Set `XsltSettings.StreamingForkThresholdBytes` before compilation to adjust the
+cutoff in bytes. Zero disables size selection. At the cutoff the input streams.
+An explicit `StreamedExecution` setting or process override takes precedence.
+The size test reads the stream's position and length without seeking or buffering.
+Readers, nonseekable streams, URI sources and other unknown lengths keep their
+existing behaviour. Prebuilt trees and saved stylesheets are unaffected.
+Use explicit streaming when early output matters, even for small inputs.
 
 The default fork buffer holds up to 512 logical events. Set `StreamingBufferCapacity = 64`
 before compilation to retain the earlier limit. Large nodes, explicit snapshots, retained

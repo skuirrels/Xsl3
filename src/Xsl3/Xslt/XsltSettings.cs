@@ -45,19 +45,34 @@ namespace Xsl3
         /// <summary>
         /// Selects forward execution for eligible declarations at compile time. Set
         /// <see langword="true"/> for forward input or <see langword="false"/> for trees.
-        /// With <see langword="null"/> (the default), Strict selects forward execution and
+        /// With <see langword="null"/> (the default), Strict selects forward execution subject to
+        /// <see cref="StreamingForkThresholdBytes"/> and
         /// Fallback selects trees. The process override <c>XSL3_STREAM_STRICT=1</c> or
         /// <c>0</c> selects forward or tree execution respectively for this default.
         /// Saved stylesheets retain the mode selected at compilation.
         /// </summary>
         public bool? StreamedExecution { get; set; }
         // Xsl3: an explicit per-stylesheet choice overrides the process setting and static policy.
-        internal bool UseStreamedExecution => StreamedExecution ?? (Environment.GetEnvironmentVariable("XSL3_STREAM_STRICT") switch
+        internal bool? StreamedExecutionOverride => StreamedExecution ?? (Environment.GetEnvironmentVariable("XSL3_STREAM_STRICT") switch
         {
             "0" => false,
             "1" => true,
-            _ => _streamability == XsltStreamabilityMode.Strict,
+            _ => (bool?)null,
         });
+        internal bool UseStreamedExecution => StreamedExecutionOverride ?? _streamability == XsltStreamabilityMode.Strict;
+
+        private int _streamingForkThresholdBytes = 100_000;
+        /// <summary>
+        /// For an automatically streamed initial mode with a direct <c>xsl:fork</c>,
+        /// use a tree below this many remaining bytes on a seekable stream supplied to
+        /// <c>Xslt30Transformer.ApplyTemplates</c>. Defaults to 100,000. Zero disables
+        /// size selection. Explicit execution choices and unknown lengths are unaffected.
+        /// </summary>
+        public int StreamingForkThresholdBytes
+        {
+            get => _streamingForkThresholdBytes;
+            set => _streamingForkThresholdBytes = value >= 0 ? value : throw new ArgumentOutOfRangeException(nameof(value));
+        }
 
         private int _streamingBufferCapacity = 512;
         /// <summary>Maximum logical input events retained by a streamed fork's tee. Must be positive. Defaults to 512.</summary>
