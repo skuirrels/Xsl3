@@ -13,27 +13,25 @@ workload uses `xsl:source-document` to perform the same transformation.
 
 | Host | Workload | Managed MiB allocated | Peak RSS MiB | Gen 0 collections | GC pause ms | Elapsed ms | Lower allocation |
 |---|---|---:|---:|---:|---:|---:|---|
-| macOS | Identity | 331.72 → 212.30 | 87.52 → 87.44 | 41 → 26 | 2.12 → 1.77 | 1,482 → 1,476 | 1.4.2 |
-| macOS | Source document | 331.76 → 212.34 | 87.78 → 87.74 | 41 → 26 | 2.49 → 1.61 | 1,492 → 1,506 | 1.4.2 |
-| Linux VM | Identity | 331.72 → 212.30 | 68.14 → 67.95 | 83 → 53 | 3.07 → 2.07 | 1,580 → 1,588 | 1.4.2 |
-| Linux VM | Source document | 331.76 → 212.34 | 68.75 → 68.84 | 83 → 53 | 3.08 → 1.99 | 1,582 → 1,579 | 1.4.2 |
+| macOS | Identity | 331.72 → 212.30 | 87.51 → 87.42 | 41 → 26 | 2.14 → 1.56 | 1,436 → 1,430 | 1.4.2 |
+| macOS | Source document | 331.76 → 212.34 | 87.77 → 87.83 | 41 → 26 | 2.13 → 1.65 | 1,461 → 1,454 | 1.4.2 |
+| Linux VM | Identity | 331.72 → 212.30 | 68.10 → 68.08 | 83 → 53 | 7.12 → 5.55 | 1,621 → 1,626 | 1.4.2 |
+| Linux VM | Source document | 331.76 → 212.34 | 68.74 → 68.76 | 83 → 53 | 9.40 → 6.45 | 1,648 → 1,663 | 1.4.2 |
 
 The reduction of 36.0% counts all managed bytes allocated during each
 transform. Peak RSS measures the entire process and stayed similar.
-Median elapsed time changed by less than 1% in either direction at 100 MB.
-Grouping, fork and tree identity controls had similar timings and allocations.
+The [combined runtime](https://github.com/skuirrels/Xsl3/commit/97a0ded282be898dc9931f1ae17642ef9b5b910e)
+produced [160 matching outputs](plan/p7-allocations-97a0ded.csv), including
+four pairs per host at 1 and 200 MB and four pairs for each control
+(25 MB adjacent grouping and fork, 100 MB tree identity). In the CSV,
+`base` denotes 1.4.1 and `new` denotes the combined candidate.
 
-[All 160 observations](plan/p7-allocations-de2d48c.csv) include matching
-output fingerprints, four pairs per host at 1 and 200 MB and four pairs
-for each control (25 MB adjacent grouping and fork, 100 MB tree identity).
-In the CSV, `base` denotes 1.4.1 and `new` denotes 1.4.2.
-
-At 200 MB, Linux identity was slower in all four initial pairs (median
-3,170 → 3,339 ms, +5.3%). A separate [eight-pair confirmation](plan/p7-identity-confirmation-de2d48c.csv)
+The [earlier attribute-only build](plan/p7-allocations-de2d48c.csv) also
+reduced managed allocations by 36.0% on 100 MB inputs. At 200 MB, Linux
+identity was slower in its four initial pairs (median 3,170 → 3,339 ms,
++5.3%). A separate [eight-pair confirmation](plan/p7-identity-confirmation-de2d48c.csv)
 on the same VM configuration and binaries measured 3,149 → 3,179 ms (+1.0%).
-The candidate took longer in seven of those eight pairs. Allow for a small
-timing cost on this workload. Both runs reduced cumulative allocations from
-663.43 to 424.60 MiB and all 16 additional outputs matched.
+Allow for a possible timing cost on this workload.
 
 The Mac and its four-vCPU Linux ARM64 VM ran sequentially on .NET 10.0.14
 with tiering disabled and a 4 GiB managed heap limit. Each fresh process
@@ -43,6 +41,44 @@ include parsing. The benchmark consumer recorded changes in
 `GC.GetTotalAllocatedBytes(true)`, `GC.CollectionCount` and
 `GC.GetTotalPauseDuration()` around execution. The original Linux x64
 throughput and NativeAOT memory checks run separately.
+
+### Adjacent grouping control on macOS
+
+At 25 MB the candidate took 40.1% longer in the first four pairs (262 → 367 ms)
+and 17.1% longer in [eight more pairs](plan/p7-grouping-confirmation-97a0ded.csv)
+(367 → 430 ms). Timings varied widely, including a 1,230 ms candidate run.
+The Linux VM measured a 1.2% increase.
+
+A [controlled comparison](plan/p7-grouping-control-97a0ded.csv) used one
+executable path, swapping only the engine DLL between fresh processes.
+Four blocks alternated ABBA and BAAB order at each size, with A for 1.4.1
+and B for the candidate. Median elapsed time was similar at 25 MB
+(262 → 260 ms) and 100 MB (1,038 → 1,039 ms). Whole-process CPU time,
+including startup, differed by less than 0.3% and transform allocations
+were identical. The earlier slowdown remains unexplained.
+
+### Projected fork on 100 MB inputs
+
+Two projected prongs can claim a group of published events at once. Each
+worker releases its own references as it reads them. The source still honours
+the configured capacity. Other prong counts keep the shared reader counts.
+
+[Paired observations and fingerprints](plan/p7-fork-97a0ded.csv) isolate
+the fork change from the allocation change. Here `baseline` is the
+attribute-only build at `1cbc40d` and `candidate` is `97a0ded`. The
+[Linux x64 comparison](https://github.com/skuirrels/Xsl3/actions/runs/52400275234)
+ran three alternating pairs per mode on a four-vCPU Xeon 6975P-C runner
+with .NET 10.0.16. The Mac ran six pairs for streaming and four for tree.
+
+| Host | Baseline stream ms | Candidate stream ms | Candidate tree ms | Streaming revision winner |
+|---|---:|---:|---:|---|
+| Linux x64 | 2,338 | 2,150 | 2,377 | Candidate (8.0% less time) |
+| macOS ARM64 | 1,112 | 1,099 | 1,388 | No meaningful winner |
+
+The Linux result depends on the host. An [earlier prototype](https://github.com/skuirrels/Xsl3/actions/runs/52399160483)
+on AMD took 14.1% longer than tree. The [attribute-only build](https://github.com/skuirrels/Xsl3/actions/runs/52387713918)
+missed the original fork throughput gate. See [PR #80](https://github.com/skuirrels/Xsl3/pull/80)
+for the combined qualification. The paired comparison is diagnostic only.
 
 ## Streaming allocations in 1.4.1
 

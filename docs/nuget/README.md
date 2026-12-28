@@ -10,6 +10,8 @@ as they do with stock .NET.
 Version 1.4.2 reuses attribute storage during streamed shallow copies. On the
 100 MB identity and `xsl:source-document` benchmarks, managed allocations fell
 36.0% compared with 1.4.1. Peak process memory stayed similar.
+Two projected `xsl:fork` workers can read published events in groups.
+Fork timing varies by host.
 See the [measurements](https://github.com/skuirrels/Xsl3/blob/v1.4.2/docs/performance.md#streaming-allocations-in-142).
 
 For stylesheets requesting streaming, the default Strict policy processes eligible
