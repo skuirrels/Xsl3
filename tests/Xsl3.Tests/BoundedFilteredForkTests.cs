@@ -28,6 +28,7 @@ public class BoundedFilteredForkTests
     [InlineData(64)]
     [InlineData(97)]
     [InlineData(256)]
+    [InlineData(512)]
     public void FilteredPrefixIsVisibleDuringTheReservedScanAndDoesNotRequestAnother(int capacity)
     {
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(10));
@@ -50,6 +51,7 @@ public class BoundedFilteredForkTests
     [InlineData(17)]
     [InlineData(63)]
     [InlineData(256)]
+    [InlineData(512)]
     public void FilteredPrefixesPreserveOrderAcrossEmptyScansDetachAndSourceFailure(int capacity)
     {
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(10));

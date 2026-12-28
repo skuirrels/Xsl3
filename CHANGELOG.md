@@ -5,7 +5,8 @@
 - Accelerate experimental streaming for simple shallow-copy modes and
   untyped element snapshots, including merge inputs. Projected forks can
   start consuming events while the caller finishes a requested batch.
-- Increase the default fork input capacity from 64 to 1,024 logical events.
+  End-only accumulators take fewer locks on fresh input nodes.
+- Increase the default fork input capacity from 64 to 512 logical events.
   Set `XsltSettings.StreamingBufferCapacity` to retain a smaller bound.
   Existing saved stylesheets keep their compiled setting.
 

@@ -476,6 +476,7 @@ public class StreamTeeTests
     [InlineData(4)]
     [InlineData(7)]
     [InlineData(256)]
+    [InlineData(512)]
     [InlineData(4096)]
     public void CallerOwnedSourceDoesNotReadAheadAfterBufferedRequestsComplete(int capacity)
     {

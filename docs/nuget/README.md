@@ -15,7 +15,7 @@ These transforms allocated 26–27% fewer managed bytes.
 Set `XsltSettings.StreamedExecution = true` before compiling or loading eligible stylesheet source
 to try forward execution. Set it to `false` to select trees. The default, `null`, uses trees
 unless the process opts in with `XSL3_STREAM_STRICT=1`. `Streamability` controls static analysis.
-`StreamingBufferCapacity` defaults to 1,024 logical input events. Saved stylesheets retain their
+`StreamingBufferCapacity` defaults to 512 logical input events. Saved stylesheets retain their
 compiled execution mode and capacity. Streaming remains experimental with `supports-streaming = no`.
 
 The package ships `net8.0` and `net10.0` assets. Apps targeting `net11.0` use the `net10.0` library.
