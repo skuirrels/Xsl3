@@ -111,25 +111,65 @@ public class StreamTeeTests
         Assert.Equal(limit, next);
     }
 
-    [Fact]
-    public void ProjectedPairReleasesConsumedPayloadBeforeAnotherRequest()
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference<Event> ConsumeWindow(StreamTee<Event>.Window window, int number)
     {
-        using var caller = new ForkCaller(default);
+        Event item = window.Read()!;
+        Assert.Equal(number, item.Number);
+        return new(item);
+    }
+
+    [Fact]
+    public void DetachingPartiallyReadWindowReleasesAllSlotsBeforeWorkerCleanup()
+    {
+        using var cancellation = new CancellationTokenSource(Deadline);
+        using var caller = new ForkCaller(cancellation.Token);
+        int next = 0;
         using var tee = new StreamTee<Event>(buffer =>
         {
-            buffer.Span[0] = new Event(0);
-            buffer.Span[1] = new Event(1);
-            return new(2, false);
-        }, 2, 2, productionCaller: caller, separateReaders: true);
-        WeakReference<Event> first = Consume(tee);
+            for (int i = 0; i < buffer.Length; i++) buffer.Span[i] = new(++next);
+            return new(buffer.Length, false);
+        }, 2, 4, cancellation.Token, productionCaller: caller, separateReaders: true);
+        using var fast = tee.GetReader(0).OpenWindow();
+        using var paused = tee.GetReader(1).OpenWindow();
+        ConsumeWindow(fast, 1);
+        var second = ConsumeWindow(fast, 2);
+        var third = ConsumeWindow(fast, 3);
+        ConsumeWindow(fast, 4);
+        ConsumeWindow(paused, 1);
+        ConsumeWindow(paused, 2);
         GC.Collect();
-        GC.WaitForPendingFinalizers();
-        GC.Collect();
-        Assert.False(first.TryGetTarget(out _));
-        Assert.False(tee.ProduceRequested());
-        Assert.Equal(1, tee.BufferedCount);
-        Assert.Same(tee.GetReader(0).Read(), tee.GetReader(1).Read());
+        Assert.False(second.TryGetTarget(out _));
+        Assert.Equal(2, tee.BufferedCount);
+
+        // A previous prong can detach this reader while its worker still
+        // owns the rest of a publication and has not unwound its view.
+        tee.GetReader(1).Dispose();
         Assert.Equal(0, tee.BufferedCount);
+        GC.Collect();
+        Assert.False(third.TryGetTarget(out _));
+        for (int i = 5; i <= 15; i++) ConsumeWindow(fast, i);
+        Assert.Throws<ObjectDisposedException>(() => paused.Read());
+        tee.Dispose();
+        Assert.Throws<ObjectDisposedException>(() => fast.Read());
+        GC.KeepAlive(tee);
+    }
+
+    [Fact]
+    public void WindowHonoursCancellationBeforeReturningClaimedEvents()
+    {
+        using var cancellation = new CancellationTokenSource();
+        using var caller = new ForkCaller(cancellation.Token);
+        using var tee = new StreamTee<Event>(buffer =>
+        {
+            for (int i = 0; i < buffer.Length; i++) buffer.Span[i] = new(i);
+            return new(buffer.Length, true);
+        }, 2, 4, cancellation.Token, productionCaller: caller, separateReaders: true);
+        using var window = tee.GetReader(0).OpenWindow();
+        Assert.Equal(0, window.Read()!.Number);
+        Assert.Equal(1, window.Read()!.Number);
+        cancellation.Cancel();
+        Assert.Throws<OperationCanceledException>(() => window.Read());
     }
 
     [Fact]
@@ -472,7 +512,7 @@ public class StreamTeeTests
         Thread Read(int index) => Start(() => {
             try
             {
-                using var reader = tee.GetReader(index);
+                using var reader = tee.GetReader(index).OpenWindow();
                 for (int i = 1; i <= 3; i++) Assert.Equal(i, reader.Read()!.Number);
                 Assert.Same(failure, Assert.Throws<IOException>(() => reader.Read()));
             }

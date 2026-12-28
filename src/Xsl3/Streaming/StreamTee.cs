@@ -96,8 +96,10 @@ internal sealed class StreamTee<T> : IDisposable where T : class
         {
             lock (_gate)
             {
-                if (_second != null) ReleaseHead();
-                return (int)(_next - _first);
+                long first = _first;
+                if (_second != null)
+                    while (first < _next && PairReleased(Slot(first))) first++;
+                return (int)(_next - first);
             }
         }
     }
@@ -143,6 +145,8 @@ internal sealed class StreamTee<T> : IDisposable where T : class
             }
             long position = _position++;
             T? item = Interlocked.Exchange(ref _events[owner.Slot(position)], null);
+            // Detach can retire even a claimed range before its worker unwinds.
+            ObjectDisposedException.ThrowIf(item == null, owner);
             if (Volatile.Read(ref owner._next) - position == _events.Length)
                 lock (owner._gate) owner.ReleaseHead();
             return item;
@@ -158,15 +162,7 @@ internal sealed class StreamTee<T> : IDisposable where T : class
             return owner.ReadImmutable(index, stop);
         }
 
-        public void Dispose()
-        {
-            if (_position == _end) return;
-            lock (owner._gate)
-            {
-                while (_position < _end) _events[owner.Slot(_position++)] = null;
-                owner.ReleaseHead();
-            }
-        }
+        public void Dispose() => owner.Detach(index);
     }
 
     private void Wake()
@@ -216,7 +212,7 @@ internal sealed class StreamTee<T> : IDisposable where T : class
     private T? ReadImmutable(int reader, Predicate<T> stop)
     {
         ArgumentNullException.ThrowIfNull(stop);
-        if (_second == null && !ForkCaller.HasSpareProcessor(_readers.Length)) return Read(reader, stop);
+        if (!ForkCaller.HasSpareProcessor(_readers.Length)) return Read(reader, stop);
         while (true)
         {
             if (TryClaimImmutableRun(reader, stop, out T? match))
@@ -513,6 +509,9 @@ internal sealed class StreamTee<T> : IDisposable where T : class
         }
     }
 
+    private bool PairReleased(int slot) =>
+        Volatile.Read(ref _events[slot]) == null && Volatile.Read(ref _second![slot]) == null;
+
     private void ReleaseHead()
     {
         bool wasFull = _next - _first == _events.Length;
@@ -522,7 +521,7 @@ internal sealed class StreamTee<T> : IDisposable where T : class
             int slot = Slot(_first);
             if (_second != null)
             {
-                if (Volatile.Read(ref _events[slot]) != null || Volatile.Read(ref _second[slot]) != null) break;
+                if (!PairReleased(slot)) break;
             }
             else
             {
@@ -547,8 +546,10 @@ internal sealed class StreamTee<T> : IDisposable where T : class
             long position = Interlocked.Exchange(ref _positions[reader].Value, -1);
             if (position < 0) return;
             Volatile.Write(ref _active, _active - 1);
-            // Do not clear an in-flight claim. Its worker owns that slot.
-            for (; position < _next; position++) Release(reader, position);
+            // A detached lane is never published to again. Retire even the
+            // unread part of its window without waiting for worker cleanup.
+            if (_second != null) Array.Clear(Events(reader));
+            else for (; position < _next; position++) Release(reader, position);
             ReleaseHead();
             Monitor.PulseAll(_gate);
         }
