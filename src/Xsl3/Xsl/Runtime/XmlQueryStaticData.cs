@@ -21,7 +21,9 @@ namespace Xsl3.Runtime
 
         // Format version marker to support versioning: (major << 8) | minor
         // Xsl3: minor version 1 adds the 2.0+ static data and constants (Sink B); 2 the stylesheet frames.
-        private const int CurrentFormatVersion = (0 << 8) | 6; // 3: function library fingerprint; 4: streamed initial mode; 5: accumulator streamability; 6: built-in ID usage
+        private const int FixedExecutionFormat = (0 << 8) | 6; // 3: function library fingerprint; 4: streamed initial mode; 5: accumulator streamability; 6: built-in ID usage
+
+        private const int CurrentFormatVersion = (0 << 8) | 7; // 7: auto-streaming threshold
 
         private readonly XmlWriterSettings _defaultWriterSettings;
         private readonly IList<WhitespaceRule>? _whitespaceRules;
@@ -215,6 +217,13 @@ namespace Xsl3.Runtime
             UsesBuiltinFunctionIds = version < 6 || dataReader.ReadBoolean();
             if (version >= 6 && UsesBuiltinFunctionIds) ValidateFunctionFingerprint(fingerprint);
 
+            if (version >= 7)
+            {
+                AutoStreamingThresholdBytes = dataReader.ReadInt64();
+                if (!StreamedInitialMode || AutoStreamingThresholdBytes <= 0)
+                    throw new InvalidDataException("Invalid auto-streaming policy in saved stylesheet.");
+            }
+
             Debug.Assert(formatVersion != CurrentFormatVersion || dataReader.Read() == -1, "Extra data at the end of the stream");
             dataReader.Dispose();
         }
@@ -238,7 +247,7 @@ namespace Xsl3.Runtime
             XmlQueryDataWriter dataWriter = new XmlQueryDataWriter(dataStream);
 
             // First put the format version
-            dataWriter.Write7BitEncodedInt(CurrentFormatVersion);
+            dataWriter.Write7BitEncodedInt(AutoStreamingThresholdBytes.HasValue ? CurrentFormatVersion : FixedExecutionFormat);
             dataWriter.Write(Xsl3.XPath31.Functions.FunctionLibrary.Fingerprint); // Xsl3: version 3
 
             // XmlWriterSettings defaultWriterSettings;
@@ -389,6 +398,7 @@ namespace Xsl3.Runtime
             dataWriter.Write(StreamedInitialMode);
             // Append-only: older readers retain their conservative fingerprint check.
             dataWriter.Write(UsesBuiltinFunctionIds);
+            if (AutoStreamingThresholdBytes is long threshold) dataWriter.Write(threshold);
             dataWriter.Dispose();
             data = dataStream.ToArray();
         }
@@ -419,6 +429,7 @@ namespace Xsl3.Runtime
 
         /// <summary>The selected initial mode accepts a forward reader input.</summary>
         internal bool StreamedInitialMode { get; set; }
+        internal long? AutoStreamingThresholdBytes { get; set; }
 
         /// <summary>Xsl3 (P4): build the documents the transform parses as compact trees (always for 2.0+).</summary>
         public bool CompactTree { get; set; }

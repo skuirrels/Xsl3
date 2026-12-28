@@ -194,6 +194,7 @@ namespace Xsl3.Runtime
         // Xsl3: compiled by the XSLT 2.0+ path.
         internal bool IsXslt2 { get; }
         internal bool StreamedInitialMode { get; }
+        internal long? AutoStreamingThresholdBytes => _staticData.AutoStreamingThresholdBytes;
 
         /// <summary>Xsl3 (P6): default-validation="preserve": nodes copied into constructed trees keep their type annotations.</summary>
         internal bool PreserveAnnotations

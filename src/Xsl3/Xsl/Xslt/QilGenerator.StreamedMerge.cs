@@ -36,7 +36,10 @@ internal sealed partial class QilGenerator
             {
                 XslNodeV2 data = source.V2!;
                 QilIterator keyFunction = _f.Let(CompileMergeKeys31(source));
-                bool forward = StreamedCompilation31 && data.Streamable == TriState.True && data.SourceForEachSource != null && !data.SortBeforeMerge
+                // Auto selection applies only to the initial input. External merge sources
+                // follow the same fixed policy as xsl:source-document.
+                bool forward = _compiler.Settings.UseStreamedExecution && data.Streamable == TriState.True
+                    && data.SourceForEachSource != null && !data.SortBeforeMerge
                     && _compiler.StreamabilityResults?.TryGetValue(source, out Streaming.StreamabilityVerdict? verdict) == true && verdict.Guaranteed;
                 QilNode Input(QilNode? document, QilNode anchor)
                 {

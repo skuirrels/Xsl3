@@ -175,7 +175,8 @@ namespace Xsl3.Xslt
                 QilName initial = InitialMode is { } mode ? AstFactory.QName(mode.Name, mode.Namespace, "")
                     : DefaultInitialMode ?? XsltLoader.nullMode;
                 QilName? actual = PackageComponents.Resolve(this, 0, 'M', initial, -1);
-                StreamedInitialMode = Settings.UseStreamedExecution && actual != null && ModeDecls.TryGetValue(actual, out ModeDecl? declaration)
+                StreamedInitialMode = (Settings.UseAutoStreaming || Settings.UseStreamedExecution)
+                    && actual != null && ModeDecls.TryGetValue(actual, out ModeDecl? declaration)
                     && declaration.Attributes.GetValueOrDefault("streamable") is "yes" or "true" or "1"
                     && (StreamabilityResults == null || !System.Linq.Enumerable.Any(StreamabilityResults.Values, verdict => !verdict.Guaranteed));
                 if (InitialSourceSelection || StreamedInitialMode)

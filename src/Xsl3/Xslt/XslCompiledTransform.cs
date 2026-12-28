@@ -744,13 +744,28 @@ namespace Xsl3
         // suppress the message.
         //------------------------------------------------
 
+        private XmlReader OpenInput(string inputUri, out object input)
+        {
+            if (_command?.StaticData.AutoStreamingThresholdBytes == null)
+            {
+                XmlReader reader = XmlReader.Create(inputUri);
+                input = reader;
+                return reader;
+            }
+
+            var resolver = new Streaming.InitialSource.MeasuringResolver(XmlReaderSettings.GetDefaultPermissiveResolver());
+            XmlReader measured = XmlReader.Create(inputUri, new XmlReaderSettings { XmlResolver = resolver });
+            input = new Streaming.InitialSource(measured, null, AbsentInput) { ReaderBytes = resolver.Bytes };
+            return measured;
+        }
+
         public void Transform(string inputUri, XmlWriter results)
         {
             ArgumentNullException.ThrowIfNull(inputUri);
             ArgumentNullException.ThrowIfNull(results);
 
-            using XmlReader reader = XmlReader.Create(inputUri);
-            Transform(reader, null, results, CreateDefaultResolver());
+            using XmlReader reader = OpenInput(inputUri, out object input);
+            TransformReader(input, null, results, CreateDefaultResolver());
         }
 
         public void Transform(string inputUri, XsltArgumentList? arguments, XmlWriter results)
@@ -758,8 +773,8 @@ namespace Xsl3
             ArgumentNullException.ThrowIfNull(inputUri);
             ArgumentNullException.ThrowIfNull(results);
 
-            using XmlReader reader = XmlReader.Create(inputUri);
-            Transform(reader, arguments, results, CreateDefaultResolver());
+            using XmlReader reader = OpenInput(inputUri, out object input);
+            TransformReader(input, arguments, results, CreateDefaultResolver());
         }
 
         public void Transform(string inputUri, XsltArgumentList? arguments, TextWriter results)
@@ -767,9 +782,9 @@ namespace Xsl3
             ArgumentNullException.ThrowIfNull(inputUri);
             ArgumentNullException.ThrowIfNull(results);
 
-            using XmlReader reader = XmlReader.Create(inputUri);
+            using XmlReader reader = OpenInput(inputUri, out object input);
             using XmlWriter writer = CreateResultWriter(results);
-            Transform(reader, arguments, writer, CreateDefaultResolver());
+            TransformReader(input, arguments, writer, CreateDefaultResolver());
         }
 
         public void Transform(string inputUri, XsltArgumentList? arguments, Stream results)
@@ -777,9 +792,9 @@ namespace Xsl3
             ArgumentNullException.ThrowIfNull(inputUri);
             ArgumentNullException.ThrowIfNull(results);
 
-            using XmlReader reader = XmlReader.Create(inputUri);
+            using XmlReader reader = OpenInput(inputUri, out object input);
             using XmlWriter writer = CreateResultWriter(results);
-            Transform(reader, arguments, writer, CreateDefaultResolver());
+            TransformReader(input, arguments, writer, CreateDefaultResolver());
         }
 
         public void Transform(string inputUri, string resultsFile)
@@ -788,11 +803,11 @@ namespace Xsl3
             ArgumentNullException.ThrowIfNull(resultsFile);
 
             // SQLBUDT 276415: Prevent wiping out the content of the input file if the output file is the same
-            using XmlReader reader = XmlReader.Create(inputUri);
+            using XmlReader reader = OpenInput(inputUri, out object input);
             using XmlWriter writer = XmlWriterSettingsInternals.CreateRawWriter(OutputSettings ?? s_defaultWriterSettings, resultsFile);
             CheckCommand();
             // Xsl3: secondary results go next to the results file unless BaseOutputUri says otherwise.
-            Run(null, BaseOutputUri ?? new Uri(Path.GetFullPath(resultsFile)), () => _command.Execute(reader, CreateDefaultResolver(), null, writer));
+            Run(null, BaseOutputUri ?? new Uri(Path.GetFullPath(resultsFile)), () => _command.Execute(input, CreateDefaultResolver(), null, writer));
         }
 
         //------------------------------------------------
@@ -806,6 +821,11 @@ namespace Xsl3
             ArgumentNullException.ThrowIfNull(input);
             ArgumentNullException.ThrowIfNull(results);
 
+            TransformReader(input, arguments, results, documentResolver);
+        }
+
+        private void TransformReader(object input, XsltArgumentList? arguments, XmlWriter results, XmlResolver? documentResolver)
+        {
             CheckCommand();
             if (results is RawResultWriter raw)
             {

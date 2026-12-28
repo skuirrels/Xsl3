@@ -30,6 +30,7 @@ namespace Xsl3.Qil
         // Forward inputs require a single-pass optimization policy. This is compile-time metadata only.
         internal bool HasStreamedInputs { get; set; }
         internal bool StreamedInitialMode { get; set; }
+        internal long? AutoStreamingThresholdBytes { get; set; }
 
         /// <summary>
         /// Construct QIL from a rooted graph of QilNodes with a specific factory.

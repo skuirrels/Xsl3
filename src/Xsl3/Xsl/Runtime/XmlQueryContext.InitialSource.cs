@@ -45,6 +45,7 @@ public sealed partial class XmlQueryContext
         if (_initialSource == null) return DefaultDataSource;
         XmlQueryRuntime.Cancellation.ThrowIfCancellationRequested();
 
+        bool forward = _runtime.StreamedInitialMode;
         object input = _initialSource.Input;
         XmlReader? reader = input as XmlReader;
         Stream? ownedStream = null;
@@ -66,6 +67,14 @@ public sealed partial class XmlQueryContext
                 reader = input as XmlReader;
                 ownsReader = reader != null;
                 ownedStream = input as Stream;
+            }
+            // Decide once, after normal resolution and before the parser reads any bytes.
+            // Neither a reader's base URI nor the entire resource behind a fragment gives
+            // the selected input's size. Unknown sizes retain the forward contract.
+            if (_runtime.AutoStreamingThresholdBytes is long threshold && fragment?.Id == null)
+            {
+                long? bytes = input is Stream source ? Streaming.InitialSource.RemainingBytes(source) : _initialSource.ReaderBytes;
+                forward = !bytes.HasValue || bytes.Value >= threshold;
             }
             if (input is Stream stream)
             {
@@ -91,11 +100,13 @@ public sealed partial class XmlQueryContext
             }
             reader = ScopePositionedReader(reader, ref ownsReader);
             XmlReader filtered = WhitespaceRuleReader.CreateReader(reader, _wsRules, Tree.CompactDocument.StripInputAnnotations);
+            // Both representations retain the forward entry's DTD and cancellation rules.
             if (_runtime.StreamedInitialMode)
-            {
-                var chain = new Streaming.StreamedInputReader(filtered, ownsReader, XmlQueryRuntime.Cancellation,
+                filtered = new Streaming.StreamedInputReader(filtered, forward && ownsReader, XmlQueryRuntime.Cancellation,
                     Tree.CompactDocument.StripInputAnnotations);
-                var document = new Streaming.StreamedDocument(chain, ownsReader: true, cancellation: XmlQueryRuntime.Cancellation);
+            if (forward)
+            {
+                var document = new Streaming.StreamedDocument(filtered, ownsReader: true, cancellation: XmlQueryRuntime.Cancellation);
                 _runtime.RegisterStreamedSource(document);
                 _initialSelection = document.CreateNavigator();
                 ownsReader = false; // the runtime now owns the chain
@@ -105,17 +116,18 @@ public sealed partial class XmlQueryContext
             else
             {
                 _initialSelection = BuildTree(filtered);
-                if (uri != null) _runtime.Documents.Cache(uri, _initialSelection);
+                // Grounding an auto input must not change what doc() resolves.
+                if (!_runtime.StreamedInitialMode && uri != null) _runtime.Documents.Cache(uri, _initialSelection);
             }
             Streaming.StreamingExecutionCapture.RecordSource(Streaming.StreamingExecutionCapture.SourceKind.Initial,
-                _runtime.StreamedInitialMode, _initialSelection);
+                forward, _initialSelection);
             completed = true;
             return _initialSelection;
         }
         catch (Exception error) when (XmlException.IsCatchableException(error))
         {
             Streaming.StreamingExecutionCapture.RecordSourceFailure(Streaming.StreamingExecutionCapture.SourceKind.Initial,
-                _runtime.StreamedInitialMode);
+                forward);
             if (error is Xsl3.Xdm.XdmException or OperationCanceledException) throw;
             DocumentResources.RethrowReadControlError(error);
             throw new Xsl3.Xdm.XdmException("FODC0002", $"Could not read the initial source: {error.Message}");

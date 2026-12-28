@@ -245,6 +245,8 @@ namespace Xsl3.Xslt
             {
                 qil.HasStreamedInputs = _streamedInputs31 || compiler.StreamedInitialMode;
                 qil.StreamedInitialMode = compiler.StreamedInitialMode;
+                if (compiler.StreamedInitialMode && compiler.Settings.UseAutoStreaming)
+                    qil.AutoStreamingThresholdBytes = compiler.Settings.AutoStreamingThresholdBytes;
                 if (compiler.StreamabilityResults is { Count: > 0 } streamability)
                     qil.Annotation = streamability.Values.Cast<object>().ToList();
                 qil.EarlyBoundTypes = ebTypes;

@@ -45,7 +45,7 @@ namespace Xsl3
         /// <summary>
         /// Selects forward execution for eligible declarations at compile time. Set
         /// <see langword="true"/> for forward input or <see langword="false"/> for trees.
-        /// With <see langword="null"/> (the default), Strict selects forward execution and
+        /// With <see langword="null"/> (the default) and <see cref="AutoStreaming"/> off, Strict selects forward execution and
         /// Fallback selects trees. The process override <c>XSL3_STREAM_STRICT=1</c> or
         /// <c>0</c> selects forward or tree execution respectively for this default.
         /// Saved stylesheets retain the mode selected at compilation.
@@ -58,6 +58,27 @@ namespace Xsl3
             "1" => true,
             _ => _streamability == XsltStreamabilityMode.Strict,
         });
+
+        /// <summary>
+        /// At compilation, opt eligible initial modes into size-based input selection. A non-null
+        /// <see cref="StreamedExecution"/> wins. Otherwise auto takes precedence over the process
+        /// default and Strict/Fallback execution defaults, without relaxing static analysis.
+        /// Unknown lengths stay forward. Existing trees stay trees. Off by default.
+        /// </summary>
+        public bool AutoStreaming { get; set; }
+
+        private long _autoStreamingThresholdBytes = 100_000_000;
+        /// <summary>
+        /// When <see cref="AutoStreaming"/> applies, use a tree below this many remaining input bytes
+        /// and stream at or above it. Must be positive. Defaults to 100 MB (100,000,000 bytes).
+        /// </summary>
+        public long AutoStreamingThresholdBytes
+        {
+            get => _autoStreamingThresholdBytes;
+            set => _autoStreamingThresholdBytes = value > 0 ? value : throw new ArgumentOutOfRangeException(nameof(value));
+        }
+
+        internal bool UseAutoStreaming => AutoStreaming && StreamedExecution == null;
 
         private int _streamingBufferCapacity = 512;
         /// <summary>Maximum logical input events retained by a streamed fork's tee. Must be positive. Defaults to 512.</summary>

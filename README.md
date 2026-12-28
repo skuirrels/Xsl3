@@ -23,6 +23,10 @@ Set `XsltSettings.StreamedExecution = false` before compilation to opt out.
 See the [working example](docs/getting-started.md#streaming-xml) and
 [migration guide](docs/migration.md#streaming-after-1322).
 
+On the development branch, `XsltSettings.AutoStreaming = true` enables
+[automatic selection by input size](docs/getting-started.md#automatic-streaming-by-input-size)
+for streamable initial modes. The cutoff is configurable and provisional.
+
 On the [Linux qualification run](docs/plan/p7-production-evidence.md), streaming
 took 3.3–34.0% less time than tree execution across seven 100 MB workloads.
 A separate Linux comparison found fork 16.6% slower than tree. Benchmark on

@@ -1698,7 +1698,8 @@ namespace Xsl3.Xslt
             return CopyItems31(select);
         }
 
-        private bool StreamedCompilation31 => _compiler.HasStreamableDeclarations && _compiler.Settings.UseStreamedExecution;
+        private bool StreamedCompilation31 => _compiler.HasStreamableDeclarations &&
+            (_compiler.StreamedInitialMode || _compiler.Settings.UseStreamedExecution);
 
         // Copy a forward item before requesting its next sibling. Passing the whole selection to a runtime
         // helper would collect navigator clones whose content has already passed by the time they are copied.

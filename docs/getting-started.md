@@ -120,14 +120,15 @@ Writing to a stream avoids accumulating the complete result in memory.
 
 | Setting at compilation | Effect on eligible input |
 |---|---|
-| Default (`Streamability = Strict`, `StreamedExecution = null`) | Read forward. Reject non-guaranteed declarations with `XTSE3430`. |
-| `Streamability = Fallback`, `StreamedExecution = null` | Allow fallback and use trees. |
+| Default (`Streamability = Strict`, `StreamedExecution = null`, `AutoStreaming = false`) | Read forward. Reject non-guaranteed declarations with `XTSE3430`. |
+| `Streamability = Fallback`, `StreamedExecution = null`, `AutoStreaming = false` | Allow fallback and use trees. |
+| `AutoStreaming = true`, `StreamedExecution = null` | Select the initial input representation per call using the byte threshold. |
 | `StreamedExecution = true` or `false` | Request forward input or force trees for this stylesheet. Static checks still apply. |
 
 When Fallback and a forward override are both enabled, a source document that
 fails the streamability check uses a tree. An eligible sibling can still stream.
 
-For a null setting the process switch `XSL3_STREAM_STRICT=1` or `0` overrides the
+With both per-stylesheet overrides unset, the process switch `XSL3_STREAM_STRICT=1` or `0` overrides the
 default with forward or tree execution respectively. Saved stylesheets retain the compiled
 choice. The system property `xsl:supports-streaming` reports processor capability.
 
@@ -135,6 +136,47 @@ The default fork buffer holds up to 512 logical events. Set `StreamingBufferCapa
 before compilation to retain the earlier limit. Large nodes, explicit snapshots, retained
 values and buffered output can each consume additional memory. A total computed at the end
 of the document cannot be emitted early. See the [measurements and limits](plan/p7-production-evidence.md).
+
+### Automatic streaming by input size
+
+Set `AutoStreaming` before compiling a stylesheet with a streamable initial mode.
+For example, reuse the report stylesheet above with a file stream.
+
+```csharp
+var compiler = new XsltCompiler();
+compiler.Settings.AutoStreaming = true;
+compiler.Settings.AutoStreamingThresholdBytes = 100_000_000; // optional, decimal MB
+var report = compiler.Compile(new Uri(Path.GetFullPath("report.xsl")));
+using var input = File.OpenRead("input.xml");
+report.CreateTransformer().ApplyTemplates(input, baseUri: new Uri(input.Name), destination: Console.Out);
+```
+
+The threshold must be a positive `long`. The provisional default is 100 MB
+(100,000,000 bytes). Setting just the threshold leaves automatic selection off.
+
+| Initial input | Selection for an eligible mode |
+|---|---|
+| Seekable XML stream | Use a tree when `Length - Position` is below the threshold. Stream at equality or above. Count encoded bytes, including any remaining BOM. |
+| `ApplyTemplates(Uri)` or legacy `Transform(string, ...)` | Measure the stream opened for the input, if available. A URI fragment selected by the 3.0 API has unknown size. |
+| `XmlReader`, pipe, non-seekable decompressor or unavailable size | Keep forward execution. Reader base URIs and compressed file sizes cannot establish the XML byte count. |
+| Existing XDM or XPath tree | Keep the tree. |
+
+Supply decompressed XML through a stream such as `GZipStream`. The selector never
+opens a second input, reads ahead, seeks or buffers data to discover a size.
+It uses the same stream the parser receives. A caller-owned input stays open.
+A small input takes memory for the tree and can delay the first output until parsing
+finishes. A large or unknown input can emit partial output before an error.
+
+Explicit `StreamedExecution = true` or `false` takes priority over auto. For the
+initial input, auto takes priority over `XSL3_STREAM_STRICT` and the execution
+defaults of Strict and Fallback. Strict still rejects invalid declarations with
+`XTSE3430`. Ineligible modes use trees. The threshold does not apply to
+`xsl:source-document` or external merge sources.
+
+Both sizes use one forward-capable compiled entry. The initial source stays
+separate from the global context item even when small. No error triggers a retry.
+A saved stylesheet retains its compiled policy and threshold, including when
+loaded under NativeAOT. Recompile to opt in or change the cutoff.
 
 ## Errors
 

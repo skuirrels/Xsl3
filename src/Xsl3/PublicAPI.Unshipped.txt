@@ -1,1 +1,5 @@
 #nullable enable
+Xsl3.XsltSettings.AutoStreaming.get -> bool
+Xsl3.XsltSettings.AutoStreaming.set -> void
+Xsl3.XsltSettings.AutoStreamingThresholdBytes.get -> long
+Xsl3.XsltSettings.AutoStreamingThresholdBytes.set -> void
