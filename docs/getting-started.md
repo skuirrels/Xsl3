@@ -92,25 +92,46 @@ What a stylesheet can reach is off unless `XsltSettings` turns it on: `document(
 to the base output URI's directory), environment variables (`EnableEnvironmentVariables`). `Timeout`,
 `MaxRecursionDepth` and `MaxOutputBytes` bound a run. Set them on `XsltCompiler.Settings`.
 
-## Experimental streaming
+<a id="experimental-streaming"></a>
+## Streaming XML
 
-Set `XsltSettings.StreamedExecution = true` before compiling a stylesheet with a streamable initial
-mode. Pass the settings to `XsltCompiler.Settings` or to `XslCompiledTransform.Load` when loading
-stylesheet source.
+Declare a streamable mode in the stylesheet. For example, save this as `report.xsl`
+to copy a document as its elements arrive.
 
-```csharp
-var compiler = new XsltCompiler { Settings = new XsltSettings { StreamedExecution = true } };
-var executable = compiler.Compile(new Uri(Path.GetFullPath("report.xsl")));
-var transformer = executable.CreateTransformer();
-using var reader = XmlReader.Create("input.xml");
-transformer.ApplyTemplates(reader, Console.Out);
+```xml
+<xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+  <xsl:mode streamable="yes" on-no-match="shallow-copy"/>
+</xsl:stylesheet>
 ```
 
-Set `StreamedExecution = false` to select tree execution for another stylesheet in the same process.
-The default, `null`, uses trees unless `XSL3_STREAM_STRICT=1` is set at compile time. `Streamability`
-still controls static analysis. Existing XDM trees remain trees. Saved stylesheets retain the
-execution mode chosen at compile time, and the default fork buffer is 512 events. Set `StreamingBufferCapacity = 64` before compilation to retain the earlier limit. The setting counts events. Large text nodes and attribute values can still require substantial memory.
-Streaming remains experimental with `supports-streaming = no`.
+Pass a forward source and write directly to a destination. A caller-owned reader stays open.
+
+```csharp
+var compiler = new XsltCompiler();
+var executable = compiler.Compile(new Uri(Path.GetFullPath("report.xsl")));
+using var reader = XmlReader.Create("input.xml");
+executable.CreateTransformer().ApplyTemplates(reader, Console.Out);
+```
+
+The legacy API also accepts an `XmlReader` through `XslCompiledTransform.Transform`.
+Existing XDM trees remain trees. The initial selection does not supply a global context
+item in a streamed initial mode. Supply a separate grounded global context when required.
+Writing to a stream avoids accumulating the complete result in memory.
+
+| Setting at compilation | Effect on eligible input |
+|---|---|
+| Default (`Streamability = Strict`, `StreamedExecution = null`) | Read forward. Reject non-guaranteed declarations with `XTSE3430`. |
+| `Streamability = Fallback`, `StreamedExecution = null` | Allow fallback and use trees. |
+| `StreamedExecution = true` or `false` | Request forward input or force trees for this stylesheet. Static checks still apply. |
+
+For a null setting the process switch `XSL3_STREAM_STRICT=1` or `0` overrides the
+default with forward or tree execution respectively. Saved stylesheets retain the compiled
+choice. The system property `xsl:supports-streaming` reports processor capability.
+
+The default fork buffer holds up to 512 logical events. Set `StreamingBufferCapacity = 64`
+before compilation to retain the earlier limit. Large nodes, explicit snapshots, retained
+values and buffered output can each consume additional memory. A total computed at the end
+of the document cannot be emitted early. See the [measurements and limits](plan/p7-production-evidence.md).
 
 ## Errors
 

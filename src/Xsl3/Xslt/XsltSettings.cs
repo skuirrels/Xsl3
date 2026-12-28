@@ -43,14 +43,21 @@ namespace Xsl3
         private XsltStreamabilityMode _streamability;
 
         /// <summary>
-        /// Selects experimental forward execution when compiling eligible stylesheet source.
-        /// <see langword="true"/> opts in for this stylesheet. <see langword="false"/> selects tree
-        /// execution. The default, <see langword="null"/>, opts in only when the process environment
-        /// has <c>XSL3_STREAM_STRICT=1</c>. <see cref="Streamability"/> controls static analysis independently.
-        /// A saved stylesheet retains its compiled execution mode when loaded.
+        /// Selects forward execution for eligible declarations at compile time. Set
+        /// <see langword="true"/> for forward input or <see langword="false"/> for trees.
+        /// With <see langword="null"/> (the default), Strict selects forward execution and
+        /// Fallback selects trees. The process override <c>XSL3_STREAM_STRICT=1</c> or
+        /// <c>0</c> selects forward or tree execution respectively for this default.
+        /// Saved stylesheets retain the mode selected at compilation.
         /// </summary>
         public bool? StreamedExecution { get; set; }
-        internal bool UseStreamedExecution => StreamedExecution ?? Environment.GetEnvironmentVariable("XSL3_STREAM_STRICT") == "1";
+        // Xsl3: an explicit per-stylesheet choice overrides the process setting and static policy.
+        internal bool UseStreamedExecution => StreamedExecution ?? (Environment.GetEnvironmentVariable("XSL3_STREAM_STRICT") switch
+        {
+            "0" => false,
+            "1" => true,
+            _ => _streamability == XsltStreamabilityMode.Strict,
+        });
 
         private int _streamingBufferCapacity = 512;
         /// <summary>Maximum logical input events retained by a streamed fork's tee. Must be positive. Defaults to 512.</summary>
@@ -62,8 +69,8 @@ namespace Xsl3
 
         /// <summary>
         /// How declared-streamable code that is not guaranteed-streamable is handled.
-        /// Defaults to <see cref="XsltStreamabilityMode.Strict"/>. This controls static analysis;
-        /// it does not by itself enable streamed execution.
+        /// Defaults to <see cref="XsltStreamabilityMode.Strict"/>. See <see cref="StreamedExecution"/>
+        /// for execution overrides.
         /// </summary>
         public XsltStreamabilityMode Streamability
         {

@@ -1,9 +1,18 @@
 # Conformance
 
 The [Phase 7 qualification report](plan/p7-production-evidence.md) accounts for
-all 2,712 strict streaming cases on the pinned suite, including the 16 outstanding
-failures. The development profile exercises experimental streaming separately
-from the ordinary conformance profile.
+all 2,712 strict streaming cases on the pinned suite. The 3.0 processor profile
+includes streaming. Cases requiring it run in dedicated strict-forward and
+tree-control reports to avoid counting them twice. The former negative
+capability case, `system-property-013`, requires a processor without streaming.
+Its positive counterpart, `system-property-012`, now passes in both reports.
+Only the analysis profile enables the posture and sweep testing hook.
+
+| Check after 1.3.22 | Passed | Failed | Skipped | Unmatched expected codes |
+|---|---:|---:|---:|---:|
+| Strict streaming on .NET 10, Release or Debug | 2,697 | 15 | 0 | 0 |
+| Strict legacy API with saved sampling | 2,697 | 15 | 0 | 0 |
+| Same inventory on trees | 2,695 | 17 | 0 | 1 |
 
 The [1.1.4 P7F attribute-copy change](p7f-identity-allocation-2026-10-29.md) passes managed Release/Debug,
 upstream/differential, ordinary conformance, raw/reviewed S1/S2, strict/unstreamed, saved-style and
@@ -201,7 +210,7 @@ expressions retain their case/part mappings; eight empty generator outputs remai
 The original 919-case **790/129/0** and raw S2 **153/2/0** reports and baselines remain separate and unchanged.
 These are reviewed project fixtures, not altered claims about the official suite. See the
 [close-out and result snapshot](plan/p7b-analysis-closeout.md#p7b-completion). The new reviewed profiles require
-zero failures/not-run cases and full population coverage, including in Debug. Full P7 streaming remains unsupported.
+zero failures/not-run cases and full population coverage, including in Debug. Runtime qualification is recorded separately above.
 
 **2026-10-26 P7B checkpoint:** all 66,643 exported posture/sweep outcomes agree with the independent
 axis/path inspection in `eng/audit-streamability.py`, using the pinned suite's base productions and the

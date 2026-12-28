@@ -12,11 +12,11 @@ order benchmark on macOS and Linux, joins on 10,000 to 44,000 orders took
 about 11–15% less time than 1.3.21, including XML parsing and output.
 These transforms allocated 26–27% fewer managed bytes.
 
-Set `XsltSettings.StreamedExecution = true` before compiling or loading eligible stylesheet source
-to try forward execution. Set it to `false` to select trees. The default, `null`, uses trees
-unless the process opts in with `XSL3_STREAM_STRICT=1`. `Streamability` controls static analysis.
-`StreamingBufferCapacity` defaults to 512 logical input events. Saved stylesheets retain their
-compiled execution mode and capacity. Streaming remains experimental with `supports-streaming = no`.
+For stylesheets requesting streaming, the default Strict policy processes eligible
+forward inputs through either API. Set `XsltSettings.StreamedExecution = false` at
+compilation to keep tree execution. Existing XDM trees remain grounded. A fork buffers
+up to 512 input events by default. Saved stylesheets retain their compiled execution
+mode and capacity. See the [streaming guide](https://github.com/skuirrels/Xsl3/blob/main/docs/getting-started.md#streaming-xml).
 
 The package ships `net8.0` and `net10.0` assets. Apps targeting `net11.0` use the `net10.0` library.
 If .NET 11 is your only installed runtime, set `DOTNET_ROLL_FORWARD=LatestMajor` when running the CLI
@@ -83,7 +83,7 @@ XSLT 3.0 features include `xsl:try`, `xsl:iterate`, `xsl:merge`, accumulators, m
 templates, `xsl:mode`, static parameters and shadow attributes, packages (`xsl:use-package`, visibility,
 `xsl:override`), the JSON functions, and json and adaptive output.
 
-Schema awareness is opt-in through `XsltSettings.SchemaAware`. Streaming is not yet a supported feature.
+Schema awareness is opt-in through `XsltSettings.SchemaAware`.
 
 ## Secure by default
 

@@ -33,6 +33,22 @@ bugs.
   stop runaway transformations with an error instead of hanging or crashing the process; `UseDedicatedThread` gives
   deeply recursive stylesheets a large stack.
 
+## Streaming after 1.3.22
+
+Newly compiled streamable stylesheets use forward input by default under Strict.
+Ordinary stylesheets and pre-built trees keep their existing execution paths.
+To retain tree execution, set `XsltSettings.StreamedExecution = false` before
+compilation. A process that previously relied on leaving `XSL3_STREAM_STRICT`
+unset can use `0` for the same tree control when the per-stylesheet setting is null.
+The explicit per-stylesheet choice takes precedence.
+
+Streamed initial selection and global context are independent. Check stylesheets
+that refer to the initial document from globals. A forward transform can emit output
+before encountering an error later in the input. Write to a temporary destination
+when partial output is unacceptable. Saved stylesheets keep their compiled input mode
+and fork capacity until recompiled. The new default is 512 events, previously 64.
+See the [streaming guide](getting-started.md#streaming-xml).
+
 ## 1.3.2 experimental streaming checkpoint
 
 Execution defaults to trees. To try forward execution for eligible stylesheets, set

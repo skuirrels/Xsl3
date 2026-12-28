@@ -2,7 +2,12 @@
 
 ## Unreleased
 
-- Accelerate experimental streaming for simple shallow-copy modes and
+[Streaming release notes](docs/releases/streaming.md)
+
+- Stream eligible XML input by default for newly compiled streamable
+  stylesheets under Strict. Both public APIs support the tree override
+  `StreamedExecution = false`. See the [migration guide](docs/migration.md#streaming-after-1322).
+- Accelerate streaming for simple shallow-copy modes and
   untyped element snapshots, including merge inputs. Projected forks can
   start consuming events while the caller finishes a requested batch.
   End-only accumulators take fewer locks on fresh input nodes.

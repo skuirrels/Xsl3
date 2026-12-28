@@ -3,8 +3,11 @@
 ## Qualification resumed after 1.3.22
 
 See the [new measurements and failure reassessment](p7-production-evidence.md).
-Earlier entries describe historical revisions. The candidate keeps forward
-execution opt-in and preserves the original acceptance thresholds.
+The candidate uses forward execution by default for eligible Strict input.
+It preserves all original acceptance thresholds. The [reviewed engine run](https://github.com/skuirrels/Xsl3/actions/runs/52211157270)
+passed 32 memory and seven throughput targets. Fork has host-dependent timing.
+Two alternative waiting policies failed to improve reliably and are excluded. The 1.3.22 tag
+uses experimental opt-in. Earlier entries below describe historical revisions.
 
 **1.3.2 checkpoint:** [PR #40](https://github.com/skuirrels/Xsl3/pull/40) shipped the integrated
 runtime work in an experimental release with the 1.3.1 execution policy and 64-event default.

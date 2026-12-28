@@ -22,15 +22,10 @@ about 11–15% less time than 1.3.21, including XML parsing and output.
 These transforms allocated 26–27% fewer managed bytes.
 See the [performance measurements](docs/performance.md).
 
-Set `XsltSettings.StreamedExecution = true` before compiling or loading eligible stylesheet source
-through either API to try forward execution. Set it to `false` to select trees. The default,
-`null`, uses trees unless the process opts in with `XSL3_STREAM_STRICT=1`. See the
-[experimental streaming example](docs/getting-started.md#experimental-streaming).
-
-`Streamability` controls static analysis. `StreamingBufferCapacity` defaults to 512 logical input
-events, and saved stylesheets retain the execution mode and capacity selected at compile time.
-Streaming remains experimental with `supports-streaming = no`. Supported streaming still requires
-the original Phase 7 memory and throughput gates.
+The development branch streams eligible XML inputs by default when a stylesheet
+requests streaming. See the [working example and opt-outs](docs/getting-started.md#streaming-xml)
+and [Phase 7 benchmarks](docs/plan/p7-production-evidence.md). Version 1.3.22 still
+requires `XsltSettings.StreamedExecution = true` or `XSL3_STREAM_STRICT=1` for experimental use.
 
 Update `Xsl3`, `Xsl3.Build` and `Xsl3.Cli` together and regenerate saved stylesheets with matching
 packages. See the [changelog](CHANGELOG.md), [1.3.22 release notes](docs/releases/1.3.22.md) and
@@ -38,7 +33,8 @@ packages. See the [changelog](CHANGELOG.md), [1.3.22 release notes](docs/release
 
 ## Current Status
 
-Conformance verified by [P7H CI](https://github.com/skuirrels/Xsl3/actions/runs/40914625651)
+Streaming figures come from the [current qualification report](docs/plan/p7-production-evidence.md).
+Earlier conformance figures were verified by [P7H CI](https://github.com/skuirrels/Xsl3/actions/runs/40914625651)
 on the merged implementation (Release, .NET 8 and .NET 10); performance rows retain their dated measurements
 in [docs/performance.md](docs/performance.md). See the [P7H evidence](docs/p7h-debug-source-lines-2026-10-29.md),
 [P7F evidence](docs/p7f-identity-allocation-2026-10-29.md),
@@ -53,7 +49,8 @@ in [docs/performance.md](docs/performance.md). See the [P7H evidence](docs/p7h-d
 | W3C xslt30-test, XSLT 2.0 profile (P2 exit: ≥ 95%) | 4,590 passed, 8 failed, 10 not run (99.8%) |
 | W3C xslt30-test, XSLT 3.0 profile (P3 exit: ≥ 95%; Hardening: ≥ 99%), schema-aware since P6 | 8,850 passed, 18 failed, 41 not run (99.8%) |
 | P7B reviewed posture/sweep and static-diagnostic/result gates (analysis only) | 1,000 / 1,000 and 155 / 155, Release and Debug; original upstream results retained separately |
-| P7C/P7D strict-forward regression scope (experimental) | 2,695 passed / 16 retained failures / 1 collection skip; all 2,712 cases and zero unmatched expected-error codes required |
+| P7 strict-forward conformance | 2,697 of 2,712 passed (99.45%), 15 retained failures, zero skips and zero unmatched expected error codes |
+| P7 reference benchmarks on [39d01f1](https://github.com/skuirrels/Xsl3/actions/runs/52211157270) | 7/7 throughput targets, 32/32 native memory checks and 126 matching benchmark outputs. Fork varies by host. |
 | xslt30-test sets for `xsl:evaluate` and serialization (P5 exit: ≥ 98%) | 454 of 457 (99.3%): `evaluate` 42 / 42, `output` 218 / 221, `character-map` 29 / 29, `result-document` 140 / 140, `disable-output-escaping` 25 / 25 |
 | XSLT 1.0 speed against stock (P4 exit: ≥ 1.2×, never slower) | 1.38× geometric mean, 1.11× to 2.2× per benchmark, html-report 206× ([docs/performance.md](docs/performance.md)) |
 | XSLT 3.0 rewrites of the 1.0 benchmarks against the 1.0 originals on stock (target ≤ 1×) | 0.71× to 0.96× ([docs/performance.md](docs/performance.md)) |
@@ -73,9 +70,9 @@ in [docs/performance.md](docs/performance.md). See the [P7H evidence](docs/p7h-d
   (`on-no-match`, `on-multiple-match`, `use-accumulators`), `[xsl:]default-mode`, static variables and
   parameters, shadow attributes, `xsl:try`/`xsl:catch`, `xsl:iterate` (with `xsl:next-iteration`,
   `xsl:break`, `xsl:on-completion`), `xsl:where-populated`, `xsl:on-empty`, `xsl:on-non-empty`, `xsl:fork`
-  and `xsl:source-document` (streaming qualification pending), `xsl:copy select`, `xsl:sequence` with content,
+  and `xsl:source-document`, `xsl:copy select`, `xsl:sequence` with content,
   `xsl:context-item`, `xsl:import` anywhere, accumulators (`accumulator-before`/`accumulator-after`),
-  `xsl:merge` (streaming qualification pending), `xsl:map` and `xsl:map-entry`, `xsl:number start-at`, `copy-accumulators`,
+  `xsl:merge`, `xsl:map` and `xsl:map-entry`, `xsl:number start-at`, `copy-accumulators`,
   composite keys, `xsl:global-context-item`, `xsl:message` with err:XTMM9000 and `error-code`,
   `xsl:decimal-format` declarations that merge (and `exponent-separator`), and
   `xsl:analyze-string` with regexes that match the empty string.
@@ -131,14 +128,13 @@ in [docs/performance.md](docs/performance.md). See the [P7H evidence](docs/p7h-d
   by default). 98% of the cases that need a schema-aware processor pass: `xsl:import-schema`, schema types, typed input
   from a validating reader, and validation of constructed nodes (docs/plan/p6-schema.md). XSD 1.0, through
   System.Xml.Schema.
-- **Later phases** (1.x, [remaining-scope "After 1.0"](docs/plan/remaining-scope.md#after-10-1x-to-do)): streaming
-  (P7) has completed P7A foundations, P7B analysis, bounded [P7C input-boundary correctness](docs/plan/p7c-runtime-correctness.md) and
-  [P7D schema-validation contracts](docs/plan/p7d-validation-contracts.md). It has expression and construct analysis, strict/fallback compiler checks and separate W3C development profiles
-  ([plan and limits](docs/plan/p7-streaming.md#s5-streamed-merge)). Forward execution requires an experimental opt-in.
-  Forward paths include source-document schema validation, streamable
-  initial modes, inline `xsl:iterate`, adjacent/starting/ending groups, k-way merge and replay for explicit subtree grounding. Streaming is not
-  claimed. Also outstanding: a QIL interpreter for `xsl:evaluate` and runtime compilation under NativeAOT; XSD 1.1
-  (1.0 is XSD 1.0 only); XML 1.1 input is unsupported for now.
+- **Streaming (P7)** works through both public APIs for eligible forward inputs.
+  Streamable initial modes, source documents, accumulators, iteration, grouping, merge
+  and fork share the same static checks. Read the [limits](docs/divergences.md) and
+  [migration guidance](docs/migration.md#streaming-after-1322) before updating.
+- **Later phases** include a QIL interpreter for `xsl:evaluate` and runtime compilation
+  under NativeAOT, XSD 1.1 and XML 1.1 input.
+
 - **Packaging**: 1.3.0. The public API (`XslCompiledTransform`, and the XSLT 3.0
   API `XsltCompiler` and `Xslt30Transformer`) is frozen: `src/Xsl3/PublicAPI.Shipped.txt` records it, and a change
   shows as a build warning until it is recorded. `Xsl3.Build` and `Xsl3.Cli` are published beside `Xsl3`, at its
@@ -360,11 +356,11 @@ From [SPEC.md §22](SPEC.md):
 | P4 | Performance: beat stock `XslCompiledTransform` (≥ 1.2× on 1.0, never slower) with modern .NET: `Span<T>`, `SearchValues`, pooled buffers, unboxed codegen, a compact tree, dispatch tables, build-time AOT | In progress: 1.0 throughput 1.38× stock (exit ≥ 1.2× met); compact trees for parsed documents (59% of `XPathDocument`'s memory, 1.49× stock end to end) and 2.0+ temporary trees, with a name pool; 3.0 rewrites of the 1.0 benchmarks now at 0.71–0.96× of stock's time (target ≤ 1× met); automatic indexing; a micro suite and a performance gate in CI; Sink B (saved assemblies, `Xsl3.Build`) and NativeAOT done; SaxonCS-HE comparison measured, 2× target not met |
 | P5 | `xsl:evaluate`, JSON and adaptive serialization, character maps, the remaining serialization parameters | Exit met ([plan](docs/plan/p5-evaluate.md)): the five matching xslt30-test sets at 99.3% (454 / 457; `evaluate` 42 / 42); merged |
 | P6 | Schema-awareness | In progress ([plan](docs/plan/p6-schema.md)): schema-aware tests 842 passed, 2 failed (99.8%), behind `XsltSettings.SchemaAware` (off by default); XSD 1.0 only, XSD 1.1 a 1.x to-do; left: validation-0201 and -0202 (Saxon's XHTML serialization), and schemas per package (1.x) |
-| P7A | Streaming foundations | Complete for 1.1.0 ([close-out](docs/plan/p7a-closeout.md)); streaming remains experimental |
+| P7A | Streaming foundations | Complete for 1.1.0 ([close-out](docs/plan/p7a-closeout.md)) |
 | P7B | Bounded analysis close-out | Complete for 1.1.1: reviewed S1 1,000/1,000 and S2 155/155; original results preserved ([close-out](docs/plan/p7b-analysis-closeout.md#p7b-completion)) |
 | P7C | Positioned source-reader correctness | Complete for 1.1.2; Linux, Windows, NativeAOT and ordinary performance CI passed ([close-out and criteria](docs/plan/p7c-runtime-correctness.md)); no streaming support claim |
 | P7D | Schema-validation contracts | Bounded implementation for the next patch: basic lax/strip policies, six explicit case dispositions and saved/native regressions ([close-out](docs/plan/p7d-validation-contracts.md)); publication separate |
-| P7 remainder | Supported streaming | Deferred: general runtime bounds, 20 MiB memory and throughput acceptance ([original plan](docs/plan/p7-streaming.md)); reviewed analysis completion does not claim full streaming conformance |
+| P7 | Streaming | [Qualification evidence, benchmarks and limitations](docs/plan/p7-production-evidence.md) |
 
 ## Licence
 

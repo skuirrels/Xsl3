@@ -95,7 +95,7 @@ public partial class Xslt30RunTests
         bool p2 = requestedProfile == "2.0";
         // XSL3_XSLT30_PROFILE=sa runs the tests that need schema-awareness (P6, docs/plan/p6-schema.md), unchecked.
         bool sa = requestedProfile == "sa";
-        // P7: separate reports and baselines for unstreamed streaming tests and static expression analysis.
+        // P7 keeps separate reports for strict forwarding, its tree control and static analysis.
         bool strm = requestedProfile == "strm";
         Xslt30.Profile profile = p2 ? Xslt30.Profile.Xslt20 : sa ? Xslt30.Profile.SchemaAware
             : strm || sandp ? Xslt30.Profile.Streaming : Xslt30.Profile.Xslt30;
@@ -104,7 +104,10 @@ public partial class Xslt30RunTests
             caseReportPath, root, requestedProfile ?? "3.0", Environment.GetEnvironmentVariable("XSL3_STREAM_STRICT") == "1",
             captureSources: Environment.GetEnvironmentVariable("XSL3_XSLT30_FORWARDING") == "1", captureEvaluation: true);
         bool Selected(Xslt30.TestCase t) => sandp ? Requires(t, "sweep_and_posture", "supports-sweep-and-posture-assessments")
-            : strm ? Requires(t, "feature", "streaming") : !sa || Requires(t, "feature", "schema_aware");
+            // Keep the full streaming inventory in its two dedicated reports. Both
+            // ordinary and streaming tests use the same processor feature claims.
+            : strm ? Requires(t, "feature", "streaming")
+            : !Requires(t, "feature", "streaming") && (!sa || Requires(t, "feature", "schema_aware"));
         foreach (Xslt30.TestCase test in catalog.TestCases.Where(profile.Applies).Where(Routine).Where(Selected).Where(t => sets == null || sets.Any(s => t.Set.Name.StartsWith(s, StringComparison.Ordinal))))
         {
             if (trace != null)

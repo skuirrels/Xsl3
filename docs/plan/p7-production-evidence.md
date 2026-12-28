@@ -2,7 +2,34 @@
 
 The reference is [v1.3.22](https://github.com/skuirrels/Xsl3/tree/0ed22971c9c07f8f705ced95a678f32b312e2da9).
 The [original acceptance criteria](p7-completion.md#requirements-and-evidence) apply.
-Streaming remains experimental until qualification is complete.
+The tables below track successive candidates. Each comparison is specific to its own host.
+
+## Reviewed engine qualification
+
+[Linux acceptance on 39d01f1](https://github.com/skuirrels/Xsl3/actions/runs/52211157270)
+passed 7/7 throughput comparisons and verified all 126 benchmark observations.
+The 16-workload native matrices verified another 96 outputs. Peak RSS reached
+17,489,920 bytes for 200 MiB input (fork, limit 20 MiB) and 32,235,520 bytes for
+2 GiB input (overlap-values, limit 200 MiB). The respective largest live managed
+samples were 281,824 and 281,832 bytes. These are post-transform samples and the
+absolute budgets also constrain the runtime heap throughout execution.
+
+| Workload | Tree ms | Stream ms [range] | Stream/tree | Peak MiB stream/tree | First ms by input size | Input bytes then | Winner |
+|---|---:|---:|---:|---:|---:|---:|---|
+| identity | 4,036.1 | 3,166.2 [3,162.6–3,200.5] | 0.784 | 195.2/488.9 | 0.487 / 0.451 / 0.485 | 8,192 | Stream |
+| adjacent | 2,941.0 | 2,197.1 [2,192.1–2,206.1] | 0.747 | 196.6/614.4 | 8.952 / 8.963 / 9.027 | 356,352 | Stream |
+| accumulator | 5,508.1 | 3,952.5 [3,948.8–3,952.7] | 0.718 | 196.1/558.9 | 54.146 / 3,952.450 / 38,758.558 | 100,000,000 | Stream |
+| iterate | 2,818.3 | 2,338.5 [2,315.2–2,355.2] | 0.830 | 196.8/553.1 | 25.978 / 2,338.506 / 23,040.107 | 100,000,000 | Stream |
+| merge | 6,639.4 | 6,152.7 [6,148.1–6,307.2] | 0.927 | 196.7/519.6 | 10.597 / 10.543 / 10.479 | 122,880 | Stream |
+| fork | 3,061.8 | 2,764.2 [2,681.6–3,178.9] | 0.903 | 197.5/628.2 | 2.751 / 2.686 / 2.763 | 36,864 | Stream |
+| source-document | 4,019.5 | 3,155.5 [3,152.6–3,165.8] | 0.785 | 195.6/490.3 | 0.538 / 0.551 / 0.559 | 8,192 | Stream |
+
+First output is shown for 1 MB, 100 MB and 1 GB. Input position refers to 100 MB.
+Fork has the widest spread. On a different Linux runner it was slower than tree
+even though it improved against the previous streaming engine. See the
+[paired comparisons](#independent-review-and-linux-controls-for-39d01f1).
+The qualification above predates the change to public selection. The benchmark
+explicitly exercises both paths. The final PR must independently pass the gates.
 
 ## How to read the results
 
@@ -211,6 +238,78 @@ avoided scheduler yields during the existing one-millisecond wait. Fork on an EP
 varied between 1,429.1 and 2,161.8 ms with a median of 2,074.9 ms, compared to 2,011.5
 before and 1,819.8 for tree. All 60 outputs matched. The change was dropped.
 
+[Caching the node type per read](https://github.com/skuirrels/Xsl3/actions/runs/52211067902)
+on Xeon 6973P-C compared eeec72d to 47f424c. Both still included the alternate
+spin policy. All 60 outputs matched. Fork moved from 2,276.2 to 2,186.3 ms
+[2,052.7–2,329.8]. Identity moved from 2,408.3 to 2,303.3 ms and source-document
+from 2,312.0 to 2,275.0 ms. Accumulator and merge were 3.1% and 2.2% slower
+by median. The combined build restores the original spin policy.
+
+### Independent review and Linux controls for 39d01f1
+
+The full-diff review found that an earlier candidate lost a fallback sort after
+the compiler rewrote a template in all modes. Requiring the original guaranteed
+streamability verdict preserves the sort. Both the invalid-attribute and fallback
+regressions passed on .NET 8 and 10. The independent re-review cleared this head.
+
+The [same-host comparison](https://github.com/skuirrels/Xsl3/actions/runs/52211909868)
+against 1.3.22 on EPYC 7763 verified all 60 outputs. Fork improved 21.6% by
+median relative to the old streaming engine. It still took 28.4% longer than
+tree on this runner. Its fastest sample beat tree and the other two missed.
+
+[Raw observations, engine hashes and verified outputs](p7-linux-39d01f1.json)
+
+| Workload | 1.3.22 stream | Candidate stream [range] | Tree | Stream/tree | Peak MiB stream/tree | First output ms | Input bytes then | Winner by median |
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+| identity | 5,133.6 | 3,480.8 [3,449.1–3,570.3] | 4,027.2 | 0.864 | 80.9/358.6 | 0.460 | 8,192 | Stream |
+| accumulator | 5,132.1 | 4,699.3 [4,670.7–4,715.7] | 4,932.0 | 0.953 | 82.1/428.8 | 4,699.318 | 100,000,000 | Stream |
+| merge | 8,581.9 | 7,580.8 [7,531.3–7,768.8] | 8,685.5 | 0.873 | 82.5/355.5 | 13.616 | 122,880 | Stream |
+| fork | 5,042.8 | 3,953.0 [2,694.6–3,989.8] | 3,078.0 | 1.284 | 83.3/462.6 | 2.619 | 36,864 | Tree |
+| source-document | 5,050.0 | 3,448.4 [3,434.7–3,589.4] | 4,030.7 | 0.856 | 81.6/359.4 | 0.506 | 8,192 | Stream |
+
+The macOS arm64 comparison against 1.3.22 used the same reviewed source. All 84
+observations verified and all seven streaming medians beat their paired tree medians.
+The difference between the two iterate builds is small and the timing ranges overlap.
+
+[Raw observations, engine hashes and verified outputs](p7-macos-39d01f1.json)
+
+| Workload | 1.3.22 stream | Candidate stream [range] | Tree | Stream/tree | Peak MiB stream/tree | First output ms | Input bytes then | Winner by median |
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+| identity | 2,100.7 | 1,590.6 [1,586.9–1,597.0] | 1,821.7 | 0.873 | 87.5/365.2 | 0.136 | 8,192 | Stream |
+| adjacent | 1,028.9 | 1,021.1 [1,018.5–1,021.4] | 1,284.1 | 0.795 | 88.5/494.7 | 3.830 | 356,352 | Stream |
+| accumulator | 1,964.3 | 1,814.1 [1,809.7–1,831.0] | 2,298.6 | 0.789 | 88.8/439.2 | 1,814.091 | 100,000,000 | Stream |
+| iterate | 1,104.1 | 1,110.6 [1,100.2–1,144.2] | 1,229.3 | 0.903 | 88.5/433.9 | 1,110.532 | 100,000,000 | Stream |
+| merge | 3,043.7 | 2,675.3 [2,668.2–2,678.0] | 3,238.8 | 0.826 | 88.6/376.4 | 3.697 | 122,880 | Stream |
+| fork | 1,746.1 | 1,163.0 [1,126.4–1,183.2] | 1,343.5 | 0.866 | 89.4/477.8 | 0.743 | 36,864 | Stream |
+| source-document | 2,087.4 | 1,591.8 [1,585.7–1,626.3] | 1,827.6 | 0.871 | 87.9/365.9 | 0.161 | 8,192 | Stream |
+
+### Publication waiting on shared cores
+
+The [CPU profile of 39d01f1](https://github.com/skuirrels/Xsl3/actions/runs/52213097279)
+on AMD EPYC 7763 verified the complete 1 GB result. The 30-second capture recorded
+79,015 samples with no reported loss. Among 43,698 worker samples, 19,390 included
+the publication wait and 15,470 included scheduler yield. These are inclusive
+sample counts. The caller spent 24,955 of 26,596 samples in the projected read.
+
+[Limiting optimistic waiting to one reader](https://github.com/skuirrels/Xsl3/actions/runs/52213580675)
+on Linux with four logical processors on two cores reduced fork from 2,335.2 ms
+[2,328.5–2,350.3] to 2,092.2 ms [1,947.2–2,110.3]. This was a Xeon 6975P-C.
+All 60 outputs matched. On the 14-core Mac the same policy increased fork from
+1,125.6 to 1,380.2 ms [1,373.0–1,392.9]. All 12 outputs matched. The universal
+policy was rejected.
+
+The narrower candidate limits optimistic waiting on Linux only when the logical
+processor allowance could require sharing cores with two hardware threads per core.
+Oversubscribed callers retain the original parking policy. This affects only the
+initial wait before the same monitor and has no effect on demand, capacity or
+worker count. Mac fork returned to 1,139.7 ms [1,138.5–1,206.9] against a paired
+baseline of 1,164.0 ms and tree at 1,343.7 ms. All 12 outputs matched.
+
+The [second Linux comparison](https://github.com/skuirrels/Xsl3/actions/runs/52214579324)
+on Xeon 6973P-C verified all 60 outputs, but the fork median increased from 2,036.4
+to 2,382.7 ms [2,123.0–2,431.8]. The Linux-only change was also rejected.
+Both wait-policy controls are excluded from the PR.
+
 ### Reproduction
 
 Build the reference consumer and the candidate in separate worktrees. From the candidate
@@ -232,7 +331,7 @@ the five-workload diagnostic. Dispatch without inputs for the full qualification
 
 ## Static analysis
 
-Debug and Release on 0cbddb7 each passed 1,000 reviewed posture and sweep cases and
+Debug and Release on 0cbddb7 and the private default-selection build each passed 1,000 reviewed posture and sweep cases and
 155 reviewed diagnostics (153 matching static codes and two permitted results).
 Both raw and reviewed inputs retained 66,643 expressions per configuration.
 The original raw suites recorded 790 passes and 129 failures for posture and sweep
@@ -257,4 +356,31 @@ accounting for all 16 cases.
 | sx-union-315 | Template r-015 in sx-union-C.xsl consumes the selected item. The [union](https://www.w3.org/TR/xslt-30/#streamability-of-union-expressions) of the two striding paths is crawling. |
 | stream-013, non-stream-013 and si-result-document-024 | Templates s-013 and d-024 expect untyped elements under lax validation. The [schema-aware profile](https://www.w3.org/TR/xslt-30/#schema-aware-conformance) uses xs:anyType for undeclared lax elements. |
 | streamable-021, -042 and -043 | None actively imports loans.xsd. The [configured schema catalogue](p7-phase-a.md#owner-decisions-1-november-2026) retains its import-only meaning. |
-| system-property-012 | The stylesheet tests the [streaming feature claim](https://www.w3.org/TR/xslt-30/#streaming-feature), which must remain off during qualification. |
+| system-property-012 | The stylesheet tests the [streaming feature claim](https://www.w3.org/TR/xslt-30/#streaming-feature), which was off in the experimental builds. The processor capability test passes with the default selection change. |
+
+## Default-selection checks
+
+Local .NET 10 and .NET 8 unit tests passed 7,871 and 6,678 respectively in each of
+Release and Debug with the proposed defaults. Both process overrides passed the
+initial selection tests on both frameworks. The public guide's example preserved
+namespaces, comments and Unicode on both.
+
+In the local selection build based on 39d01f1, strict Release, Debug and the legacy API
+with saved sampling all passed 2,697 of 2,712 cases (99.45%). None were skipped and
+there were no unmatched expected error codes. All three audits verified 2,458 cases
+with forward stylesheet sources and all 274 eligible initial executions. Debug ran
+the compiler verifier on all 4,969 eligible compilations. The tree control recorded
+2,695 passes, 17 failures and one unmatched expected error code. The only removal
+from either known-failure list was the newly passing system-property-012.
+
+| Stage | Strict pass / fail | Tree pass / fail | Required cases |
+|---|---:|---:|---|
+| S3 | 2,129 / 5 | 2,129 / 5 | Met |
+| S4 | 227 / 4 | 226 / 5 | Met |
+| S5 | 213 / 5 | 212 / 6 | Met |
+| S6 | 54 / 1 | 54 / 1 | Met |
+
+The five streamability extensions remain configurable. The exception sets above
+include the documented schema profile and import choices. A streaming capability
+claim does not imply every W3C test passes or that arbitrary accumulated data,
+snapshots, individual values and secondary output fit the generated-input limits.

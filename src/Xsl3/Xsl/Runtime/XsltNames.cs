@@ -119,7 +119,7 @@ namespace Xsl3.Runtime
                 "supports-serialization" or "supports-backwards-compatibility" or "supports-namespace-axis" or "supports-higher-order-functions" => "yes",
                 "supports-dynamic-evaluation" => EvaluateEnabled ? "yes" : "no",
                 "is-schema-aware" => SchemaAware ? "yes" : "no",
-                "supports-streaming" => "no",
+                "supports-streaming" => "yes",
                 "xpath-version" => "3.1",
                 "xsd-version" => "1.0",
                 _ => "",

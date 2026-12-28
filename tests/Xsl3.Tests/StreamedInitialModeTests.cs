@@ -49,12 +49,12 @@ public class StreamedInitialModeTests
     [InlineData("strict", false, false, true)]
     [InlineData("fallback", true, true, true)]
     [InlineData("fallback", true, false, true)]
-    public void PublicStaticPolicyKeepsForwardExecutionOptIn(string policy, bool streamable, bool legacy, bool? streamedExecution)
+    public void PublicPolicySelectsForwardInputForStrictStreamableModes(string policy, bool streamable, bool legacy, bool? streamedExecution)
     {
         var settings = new XsltSettings { StreamedExecution = streamedExecution };
         if (policy != "default") settings.Streamability = policy == "strict"
             ? XsltStreamabilityMode.Strict : XsltStreamabilityMode.Fallback;
-        bool requestedForward = streamedExecution ?? Environment.GetEnvironmentVariable("XSL3_STREAM_STRICT") == "1";
+        bool requestedForward = streamedExecution ?? ExpectedDefault(policy);
         string sheet = Sheet(declarations: "<xsl:strip-space elements='*'/>", streamable: streamable);
         using var input = XmlReader.Create(new StringReader(Input));
         using var text = new StringWriter();
@@ -84,6 +84,24 @@ public class StreamedInitialModeTests
         Assert.Equal(forward, firstWriteBeforeEof);
         AssertCapturedSource(capture, forward);
         Assert.NotEqual(ReadState.Closed, input.ReadState);
+    }
+
+    private static bool ExpectedDefault(string policy) =>
+        Environment.GetEnvironmentVariable("XSL3_STREAM_STRICT") switch
+        {
+            "0" => false,
+            "1" => true,
+            _ => policy != "fallback",
+        };
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ProcessorCapabilityIsIndependentOfDeliveryMode(bool forward)
+    {
+        var transform = Transformer(Sheet("<xsl:template match='/'><xsl:value-of select=\"system-property('xsl:supports-streaming')\"/></xsl:template>"), forward);
+        using var input = XmlReader.Create(new StringReader(Input));
+        Assert.Equal("yes", transform.ApplyTemplates(input).ToString());
     }
 
     private static void AssertCapturedSource(StreamingExecutionCapture capture, bool forward)
@@ -375,7 +393,7 @@ public class StreamedInitialModeTests
         using var stylesheet = XmlReader.Create(new StringReader(Sheet(streamable: streamable)));
         new XslCompiledTransform().CompileToAssembly(stylesheet, settings, null,
             "Xsl3.Tests.PublicSelection", "Saved.PublicSelection", assembly);
-        bool requestedForward = streamedExecution ?? Environment.GetEnvironmentVariable("XSL3_STREAM_STRICT") == "1";
+        bool requestedForward = streamedExecution ?? ExpectedDefault(policy);
         bool forward = streamable && requestedForward;
         var transform = new XslCompiledTransform();
         transform.Load(System.Reflection.Assembly.Load(assembly.ToArray()).GetType("Saved.PublicSelection", throwOnError: true)!,
