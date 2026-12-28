@@ -274,7 +274,10 @@ internal sealed partial class StreamedDocument
             {
                 if (_source._projectedDiscard != null)
                 {
-                    _source.ReadProjectedDiscard();
+                    // Each omitted event still consumes one scan of this reservation.
+                    // If the prongs stop, leave the source positioned for resumption.
+                    do _source.ReadProjectedDiscard();
+                    while (_source._projectedDiscard != null && batch.TryScan());
                     continue;
                 }
                 Node? node = ReadNode(out bool end);

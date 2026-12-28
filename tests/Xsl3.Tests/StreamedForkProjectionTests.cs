@@ -116,6 +116,40 @@ public class StreamedForkProjectionTests
         Assert.NotEqual(ReadState.Closed, reader.ReadState);
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(7)]
+    [InlineData(512)]
+    public void PositionedRootWithoutAttributesRetainsInheritedNamespacesAcrossDiscard(int capacity)
+    {
+        const string xml = "<outer xmlns:p='urn:outer'><doc><omit><p:hidden/></omit>"
+            + "<row><value>first</value></row><row xmlns:p='urn:local'><value>second</value></row>"
+            + "<row><value>last</value></row></doc></outer>";
+        using var reader = XmlReader.Create(new StringReader(xml));
+        Assert.True(reader.ReadToFollowing("doc"));
+        Assert.Equal(0, reader.AttributeCount);
+        using var document = new StreamedDocument(reader);
+        using var fork = document.Fork((StreamedNavigator)document.CreateNavigator(), Projection());
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        fork.Run(new Action<StreamedNavigator, CancellationToken>[] { Check, Check }, capacity, cancellation.Token);
+
+        static void Check(StreamedNavigator view, CancellationToken token)
+        {
+            Assert.True(view.MoveToFirstChild());
+            Assert.Equal("urn:outer", view.LookupNamespace("p"));
+            Assert.True(view.MoveToFirstChild());
+            foreach (var (value, uri) in new[] { ("first", "urn:outer"), ("second", "urn:local"), ("last", "urn:outer") })
+            {
+                Assert.Equal("row", view.LocalName);
+                Assert.True(view.MoveToFirstChild());
+                Assert.Equal(uri, view.LookupNamespace("p"));
+                Assert.Equal(value, view.Value);
+                Assert.True(view.MoveToParent());
+                Assert.Equal(value != "last", view.MoveToNext());
+            }
+        }
+    }
+
     [Fact]
     public void AnAlreadyInspectedChildDisablesProjection()
     {

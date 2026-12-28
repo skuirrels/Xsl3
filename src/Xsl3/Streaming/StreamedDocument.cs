@@ -343,7 +343,11 @@ internal sealed partial class StreamedDocument : IXPathNavigable, IDisposable
         if (_observer != null) ObserveCurrent(previous);
         if (_current.Number > previous) _capturing?.Add(_current);
         if (_valueReplays != null) ObserveValueReplays(_current.Number > previous);
-        if (_consuming != 0 && _current.Number > previous) Consumed(_current);
+        // Projected forks consume every event. Only enter the consumption
+        // callback path when there is a listener, including one added during Read.
+        if (_consuming != 0 && _current.Number > previous
+            && (_consumedHeaders != null || _consumptionMatches != null || _descendants != null))
+            Consumed(_current);
     }
 
     private void ReadNextCore()
@@ -392,41 +396,13 @@ internal sealed partial class StreamedDocument : IXPathNavigable, IDisposable
                     node.Namespace = _reader.NamespaceURI;
                     node.Prefix = _reader.Prefix;
                     node.EmptyElement = node.Ended = _reader.IsEmptyElement;
-                    // Reader headers give an upper bound including namespace declarations. Keep
-                    // the final attribute array directly; ordinary elements need no temporary lists.
-                    int headerAttributeCount = _reader.AttributeCount;
-                    Attribute[] attributes = headerAttributeCount == 0 ? Array.Empty<Attribute>() : new Attribute[headerAttributeCount];
-                    int attributeCount = 0;
-                    List<Namespace>? namespaces = null;
-                    if (headerAttributeCount != 0 && _reader.MoveToFirstAttribute())
-                    {
-                        do
-                        {
-                            string localName = _reader.LocalName, ns = _reader.NamespaceURI, prefix = _reader.Prefix;
-                            if (ns == "http://www.w3.org/2000/xmlns/")
-                                (namespaces ??= new()).Add(new(prefix == "xmlns" ? localName : "", _reader.Value, node.Number));
-                            else
-                            {
-                                IXmlSchemaInfo? schema = Schema(_reader.SchemaInfo);
-                                string value = Normalize(_reader.Value, schema?.SchemaType);
-                                if (localName == "id" && ns == QName.Ns.Xml) value = Lexical.Collapse(value);
-                                attributes[attributeCount++] = new(localName, ns, prefix, value, schema);
-                            }
-                        } while (_reader.MoveToNextAttribute());
-                        _reader.MoveToElement();
-                    }
-                    node.Schema = Schema(_reader.SchemaInfo);
-                    if (node.Parent == Root && _reader is IXmlNamespaceResolver resolver)
-                    {
-                        var declared = new HashSet<string>(StringComparer.Ordinal) { "xml" };
-                        if (namespaces != null)
-                            foreach (Namespace ns in namespaces) declared.Add(ns.Prefix);
-                        foreach (var ns in resolver.GetNamespacesInScope(XmlNamespaceScope.All))
-                            if (ns.Value.Length != 0 && declared.Add(ns.Key)) (namespaces ??= new()).Add(new(ns.Key, ns.Value, node.Number));
-                    }
-                    if (attributeCount != attributes.Length) Array.Resize(ref attributes, attributeCount);
-                    node.Attributes = attributes;
-                    node.Namespaces = namespaces?.ToArray() ?? Array.Empty<Namespace>();
+                    // Keep the common nested element path out of namespace enumeration.
+                    // Root elements can inherit bindings even without physical attributes.
+                    int count = _reader.AttributeCount;
+                    if (count == 0 && node.Parent != Root)
+                        node.Schema = Schema(_reader.SchemaInfo);
+                    else
+                        ReadElementAttributes(node, count);
                     _open.Add(node);
                     _current = node;
                     return;
@@ -502,6 +478,47 @@ internal sealed partial class StreamedDocument : IXPathNavigable, IDisposable
                     break;
             }
         }
+    }
+
+    private void ReadElementAttributes(Node node, int headerAttributeCount)
+    {
+        // Reader headers give an upper bound including namespace declarations. Keep
+        // the final attribute array directly; ordinary elements need no temporary lists.
+        Attribute[] attributes = headerAttributeCount == 0 ? Array.Empty<Attribute>() : new Attribute[headerAttributeCount];
+        int attributeCount = 0;
+        List<Namespace>? namespaces = null;
+        if (headerAttributeCount != 0 && _reader.MoveToFirstAttribute())
+        {
+            do
+            {
+                string localName = _reader.LocalName, ns = _reader.NamespaceURI, prefix = _reader.Prefix;
+                if (ns == "http://www.w3.org/2000/xmlns/")
+                    (namespaces ??= new()).Add(new(prefix == "xmlns" ? localName : "", _reader.Value, node.Number));
+                else
+                {
+                    IXmlSchemaInfo? schema = Schema(_reader.SchemaInfo);
+                    string value = Normalize(_reader.Value, schema?.SchemaType);
+                    if (localName == "id" && ns == QName.Ns.Xml) value = Lexical.Collapse(value);
+                    attributes[attributeCount++] = new(localName, ns, prefix, value, schema);
+                }
+            } while (_reader.MoveToNextAttribute());
+            _reader.MoveToElement();
+        }
+        node.Schema = Schema(_reader.SchemaInfo);
+        if (node.Parent == Root && _reader is IXmlNamespaceResolver resolver)
+            ReadRootNamespaces(node, resolver, ref namespaces);
+        if (attributeCount != attributes.Length) Array.Resize(ref attributes, attributeCount);
+        node.Attributes = attributes;
+        node.Namespaces = namespaces?.ToArray() ?? Array.Empty<Namespace>();
+    }
+
+    private static void ReadRootNamespaces(Node node, IXmlNamespaceResolver resolver, ref List<Namespace>? namespaces)
+    {
+        var declared = new HashSet<string>(StringComparer.Ordinal) { "xml" };
+        if (namespaces != null)
+            foreach (Namespace ns in namespaces) declared.Add(ns.Prefix);
+        foreach (var ns in resolver.GetNamespacesInScope(XmlNamespaceScope.All))
+            if (ns.Value.Length != 0 && declared.Add(ns.Key)) (namespaces ??= new()).Add(new(ns.Key, ns.Value, node.Number));
     }
 
     private Node Child(XPathNodeType kind)
