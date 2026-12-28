@@ -20,7 +20,7 @@ j=dict(runtime=json.loads(subprocess.check_output(runpath(engine)+['streaming-in
 assert j['runtime']==json.loads(subprocess.check_output(runpath(consumer)+['streaming-info'],env=env))
 print(j,flush=True)
 fp={}
-sizes=[1000,10000,50000,99999,100000,100001,250000,1000000,5000000]
+sizes=[1000,10000,50000,99999,100001,100000,250000,1000000,5000000]
 for w in ['fork','identity']:
  variants=['release','automatic','tree','stream'] if w=='fork' else ['release','automatic']
  rounds=int(sys.argv[3]) if len(sys.argv)>3 else (8 if w=='fork' else 4)

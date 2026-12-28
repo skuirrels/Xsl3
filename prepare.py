@@ -39,7 +39,7 @@ s=s[:a]+'''        Execute(invoke, workload, bytes);
 '''+s[b:]
 p.write_text(s)
 p=Path("tests/Xsl3.Tests/StreamingProbe.cs")
-s=p.read_text().replace("1_000, 10_000, 50_000, 100_000, 250_000, 500_000, 1_000_000, 5_000_000, 10_000_000","1_000, 10_000, 50_000, 99_999, 100_000, 100_001, 250_000, 1_000_000, 5_000_000")
+s=p.read_text().replace("1_000, 10_000, 50_000, 100_000, 250_000, 500_000, 1_000_000, 5_000_000, 10_000_000","1_000, 10_000, 50_000, 99_999, 100_001, 100_000, 250_000, 1_000_000, 5_000_000")
 s=s.replace("                Result result = Run(args[0], forward, size, limit, invoke);","""                Execute(invoke, args[0], size);
                 Execute(invoke, args[0], size);
                 GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
