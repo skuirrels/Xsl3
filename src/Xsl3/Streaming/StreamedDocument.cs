@@ -544,8 +544,14 @@ internal sealed partial class StreamedDocument : IXPathNavigable, IDisposable
         _number = Math.Max(_number, number);
         Node node = copyFrames == null ? new Node(number, kind, parent) { Original = original }
             : Node.CopyChild(copyFrames, number, kind, parent);
-        node.BaseUri = _reader.BaseURI;
-        node.Language = _reader.XmlLang;
+        // The private copy cursor only emits the text value. A merged or
+        // suppressed text event may never become _current, so its slot must
+        // not capture metadata that would outlive the enclosing element.
+        if (copyFrames == null || !IsText(kind))
+        {
+            node.BaseUri = _reader.BaseURI;
+            node.Language = _reader.XmlLang;
+        }
         parent.ChildrenStarted = true;
         if (parent.FirstChild < 0) parent.FirstChild = node.Number;
         return node;

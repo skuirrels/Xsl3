@@ -112,6 +112,45 @@ public sealed class StreamedShallowCopyTests
         Assert.Equal(expected, Run(rules, input, true, modern: false));
     }
 
+    [Theory]
+    [InlineData("<![CDATA[]]>")]
+    [InlineData("  <![CDATA[content]]>")]
+    public void SkippedOrPromotedCopyTextDoesNotCaptureReaderMetadata(string content)
+    {
+        string xml = $"<catalog><item xml:lang='en'><start/>{content}</item><tail/></catalog>";
+        string rules = Rule("item", Mark);
+        var compiler = new XsltCompiler { Settings = new() { StreamedExecution = true } };
+        using var reader = new MetadataReader(xml) { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null };
+        using var output = new StringWriter();
+        compiler.Compile(new StringReader(Sheet(rules))).CreateTransformer().ApplyTemplates(reader, output);
+        Assert.Equal(Run(rules, xml, false), output.ToString());
+        Assert.True(reader.SawCData);
+        Assert.Equal(0, reader.TextMetadataReads);
+    }
+
+    private sealed class MetadataReader(string xml) : XmlTextReader(new StringReader(xml))
+    {
+        internal bool SawCData { get; private set; }
+        internal int TextMetadataReads { get; private set; }
+
+        public override bool Read()
+        {
+            bool read = base.Read();
+            SawCData |= NodeType == XmlNodeType.CDATA;
+            return read;
+        }
+
+        private string Observe(string value)
+        {
+            if (NodeType is XmlNodeType.Whitespace or XmlNodeType.SignificantWhitespace or XmlNodeType.CDATA or XmlNodeType.Text)
+                TextMetadataReads++;
+            return value;
+        }
+
+        public override string XmlLang => Observe(base.XmlLang);
+        public override string BaseURI => Observe(base.BaseURI);
+    }
+
     [Fact]
     public void CopyAllocationsDoNotIncludeANewFrameForEveryEvent()
     {
