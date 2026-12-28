@@ -15,6 +15,20 @@ public class ForkCallerTests
     private sealed record Item(int Number);
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(10);
 
+    [Theory]
+    [InlineData(2, 3, true, 0)]
+    [InlineData(2, 3, false, 0)]
+    [InlineData(2, 4, true, 1)]
+    [InlineData(2, 5, true, 1)]
+    [InlineData(2, 6, true, int.MaxValue)]
+    [InlineData(2, 4, false, int.MaxValue)]
+    [InlineData(4, 8, true, 1)]
+    [InlineData(4, 10, true, int.MaxValue)]
+    public void PublicationWaitsAccountForTheCallerAndAvailableProcessors(int prongs, int processors, bool linux, int expected)
+    {
+        Assert.Equal(expected, ForkCaller.PublicationSpinLimit(prongs, processors, linux));
+    }
+
     [Fact]
     public void ProductionRequestsBetweenTheSourceCheckAndWaitAreNotLost()
     {

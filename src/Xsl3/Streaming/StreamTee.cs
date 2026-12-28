@@ -24,6 +24,7 @@ internal sealed class StreamTee<T> : IDisposable where T : class
     private readonly T?[] _events;
     private readonly int[] _remaining;
     private readonly int _slotMask;
+    private readonly int _spinLimit;
     // Each prong claims its own epochs. Space the independently updated counters
     // apart so a reader need not invalidate a peer's cache line on every event.
     [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential, Size = 128)]
@@ -66,6 +67,8 @@ internal sealed class StreamTee<T> : IDisposable where T : class
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(capacity);
         _readSource = readSource;
         _productionCaller = productionCaller;
+        _spinLimit = productionCaller == null ? 0 :
+            ForkCaller.PublicationSpinLimit(readers, Environment.ProcessorCount, OperatingSystem.IsLinux());
         _sourceWaiters = productionCaller == null ? null : new int[readers];
         _cancellation = cancellation;
         _slotMask = (capacity & (capacity - 1)) == 0 ? capacity - 1 : -1;
@@ -250,12 +253,9 @@ internal sealed class StreamTee<T> : IDisposable where T : class
         if (waitingForSpace) _waitingForSpace++;
         try
         {
-            // Only spend a bounded optimistic wait when caller plus prongs fit the
-            // effective processor allowance. Oversubscribed forks retain parking.
-            // One reader can wait optimistically for the next publication.
-            // Park additional waiters rather than competing with the source on
-            // machines where several logical processors share a physical core.
-            if (_productionCaller != null && _waiting == 1 && ForkCaller.HasSpareProcessor(_readers.Length))
+            // Count this reader before choosing whether to release the lock for
+            // an optimistic wait. Other readers retain the same publication pulse.
+            if (_waiting <= _spinLimit)
             {
                 long publication = _publicationVersion;
                 Monitor.Exit(_gate);

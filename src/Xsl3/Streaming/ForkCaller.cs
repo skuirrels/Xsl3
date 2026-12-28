@@ -166,6 +166,16 @@ internal sealed class ForkCaller : IDisposable
 
     internal static bool HasSpareProcessor(int prongs) => Environment.ProcessorCount > prongs + 1;
 
+    internal static int PublicationSpinLimit(int prongs, int processors, bool linux)
+    {
+        if (processors <= prongs + 1) return 0;
+        // On Linux repeated sched_yield calls can compete with the source
+        // thread. Allow for two hardware threads per core when estimating
+        // whether the caller and all prongs could run on separate cores.
+        // This heuristic only affects the brief spin before Monitor.Wait.
+        return linux && processors / 2 <= prongs ? 1 : int.MaxValue;
+    }
+
     // Stack-only budget shared by all three publication/completion waits. No per-wait closure.
     internal struct SpinBudget(long started)
     {
