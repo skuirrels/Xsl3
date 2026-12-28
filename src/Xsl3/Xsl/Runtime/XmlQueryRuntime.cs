@@ -1379,6 +1379,18 @@ namespace Xsl3.Runtime
             ArrayList docIndexes;
             Debug.Assert(context != null);
 
+            // Xsl3 (P4): every position in a compact tree has the same root. A published
+            // index for that exact tree needs no navigator movement. Shared
+            // indexes, failed builds and other documents follow the normal path.
+            if (_sharedIndexes == null && _indexFaults == null && _indexes != null &&
+                (uint)indexId < (uint)_indexes.Length && _indexes[indexId] is { Count: 2 } entries &&
+                context is Tree.CompactNavigator current && entries[0] is Tree.CompactNavigator rootNav &&
+                ReferenceEquals(current.Document, rootNav.Document))
+            {
+                index = (XmlILIndex)entries[1]!;
+                return true;
+            }
+
             // Get root of document (Xsl3 P4: in a navigator kept for the purpose, rather than a clone per key() call)
             if (_indexRoot == null || !_indexRoot.MoveTo(context))
             {

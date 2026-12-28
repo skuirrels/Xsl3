@@ -15,6 +15,28 @@ namespace Xsl3.Tests;
 public class InvariantNumberFormatTests
 {
     [Fact]
+    public void DecimalLexicalFormMatchesInvariantCustomFormatAtEveryScale()
+    {
+        for (byte scale = 0; scale <= 28; scale++)
+        {
+            foreach (bool negative in new[] { false, true })
+            {
+                foreach (decimal value in new[]
+                {
+                    new decimal(0, 0, 0, negative, scale),
+                    new decimal(1, 0, 0, negative, scale),
+                    new decimal(120000, 0, 0, negative, scale),
+                    new decimal(-1, -1, -1, negative, scale),
+                })
+                {
+                    Assert.Equal(value.ToString("0.############################", CultureInfo.InvariantCulture),
+                        Lexical.DecimalToString(value));
+                }
+            }
+        }
+    }
+
+    [Fact]
     public void IntegerAndDecimalConversionsMatchTheInvariantCultureReference()
     {
         BigInteger integer = BigInteger.Pow(10, 100) + 1;

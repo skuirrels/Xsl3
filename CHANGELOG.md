@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## [1.3.22](https://github.com/skuirrels/Xsl3/releases/tag/v1.3.22) — 2026-12-28
+
+- Use the ordered index result directly for a single key definition
+  and one encoded lookup value. Let `count()` read the stored size.
+- Reuse immutable conversions of short untyped values for codepoint keys
+  and numeric casts in the compact tree. Format decimal results without
+  a custom format string on the common path.
+- Skip repeated root searches for an existing index on the same compact
+  document. Pass arithmetic results directly to `sum()` in tree mode.
+- See the [macOS and Linux measurements](docs/performance.md) for the
+  order benchmark, controls and comparisons with 1.3.21.
+
 ## [1.3.21](https://github.com/skuirrels/Xsl3/releases/tag/v1.3.21) — 2026-12-27
 
 - Build compact XML trees with reusable buffers. For ordinary untyped input
