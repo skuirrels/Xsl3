@@ -1,8 +1,8 @@
 # P7: streaming
 
-> **Streaming in 1.4.0**. See [qualification and measurements](p7-production-evidence.md)
-> and the [handoff](p7-handoff.md) for the supported defaults. The original requirements
-> remain in force. Earlier release and integration notes below describe historical revisions.
+> **Phase 7 closed on 29 December 2026 with Xsl3 1.4.2.** See the
+> [final qualification](p7-closeout.md) and [maintenance handoff](p7-handoff.md).
+> The original gates remain in force. Earlier progress entries describe historical revisions.
 
 > **Historical handoff, 2026-11-06:** the full objective remains active: “continue with phase 7 until it's complete”.
 > Integrated candidate `6c24a92` in draft PR #40 passes all four hosted CI jobs. The

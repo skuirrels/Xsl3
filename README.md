@@ -28,14 +28,11 @@ Set `XsltSettings.StreamedExecution = false` before compilation to opt out.
 See the [working example](docs/getting-started.md#streaming-xml) and
 [migration guide](docs/migration.md#streaming-after-1322).
 
-On the [1.4.0 Linux qualification run](docs/plan/p7-production-evidence.md), streaming
-took 3.3–34.0% less time than tree execution across seven 100 MB workloads.
-A separate Linux comparison found fork 16.6% slower than tree. In 1.4.2,
-two projected `xsl:fork` workers can read published events in groups.
-[Smaller streaming nodes](docs/performance.md#smaller-streaming-nodes-in-142)
-also reduce cumulative allocations for this workload.
-[Results vary by host](docs/performance.md#projected-fork-on-100-mb-inputs).
-Benchmark on your target host if you rely on `xsl:fork`.
+On the [1.4.2 Linux x64 qualification run](docs/plan/p7-closeout.md#throughput-and-first-output),
+streaming took 9.9–37.3% less time than tree execution across seven 100 MB workloads.
+The `xsl:fork` result [varies by host](docs/performance.md#projected-fork-on-100-mb-inputs).
+It can also [allocate more managed memory cumulatively](docs/performance.md#smaller-streaming-nodes-in-142)
+while using much less peak memory. Benchmark on your target host if you rely on `xsl:fork`.
 
 Update `Xsl3`, `Xsl3.Build` and `Xsl3.Cli` together and regenerate saved stylesheets with matching
 packages. See the [changelog](CHANGELOG.md), [1.4.2 release notes](docs/releases/1.4.2.md) and
@@ -43,7 +40,7 @@ packages. See the [changelog](CHANGELOG.md), [1.4.2 release notes](docs/releases
 
 ## Current Status
 
-See the [1.4.0 streaming qualification report](docs/plan/p7-production-evidence.md) and [1.4.2 results](docs/performance.md#streaming-allocations-in-142).
+[Phase 7 closed with 1.4.2](docs/plan/p7-closeout.md). See the [1.4.0 conformance audit](docs/plan/p7-production-evidence.md#default-selection-checks) and [1.4.2 allocation results](docs/performance.md#streaming-allocations-in-142).
 Earlier conformance figures were verified by [P7H CI](https://github.com/skuirrels/Xsl3/actions/runs/40914625651)
 on the merged implementation (Release, .NET 8 and .NET 10); performance rows retain their dated measurements
 in [docs/performance.md](docs/performance.md). See the [P7H evidence](docs/p7h-debug-source-lines-2026-10-29.md),
@@ -60,7 +57,7 @@ in [docs/performance.md](docs/performance.md). See the [P7H evidence](docs/p7h-d
 | W3C xslt30-test, XSLT 3.0 profile (P3 exit: ≥ 95%; Hardening: ≥ 99%), schema-aware since P6 | 8,850 passed, 18 failed, 41 not run (99.8%) |
 | P7B reviewed posture/sweep and static-diagnostic/result gates (analysis only) | 1,000 / 1,000 and 155 / 155, Release and Debug; original upstream results retained separately |
 | P7 strict-forward conformance | 2,697 of 2,712 passed (99.45%), 15 retained failures, zero skips and zero unmatched expected error codes |
-| P7 reference benchmarks on [6969b3c](https://github.com/skuirrels/Xsl3/actions/runs/52217979625) | 7/7 throughput targets, 32/32 native memory checks and 126 matching benchmark outputs. Fork varies by host. |
+| P7 reference benchmarks on [9a2b402](https://github.com/skuirrels/Xsl3/actions/runs/52477208794) | 7/7 throughput targets, 32/32 native memory checks and 126 matching benchmark outputs. Fork varies by host. |
 | xslt30-test sets for `xsl:evaluate` and serialization (P5 exit: ≥ 98%) | 454 of 457 (99.3%): `evaluate` 42 / 42, `output` 218 / 221, `character-map` 29 / 29, `result-document` 140 / 140, `disable-output-escaping` 25 / 25 |
 | XSLT 1.0 speed against stock (P4 exit: ≥ 1.2×, never slower) | 1.38× geometric mean, 1.11× to 2.2× per benchmark, html-report 206× ([docs/performance.md](docs/performance.md)) |
 | XSLT 3.0 rewrites of the 1.0 benchmarks against the 1.0 originals on stock (target ≤ 1×) | 0.71× to 0.96× ([docs/performance.md](docs/performance.md)) |
@@ -145,7 +142,7 @@ in [docs/performance.md](docs/performance.md). See the [P7H evidence](docs/p7h-d
 - **Later phases** include a QIL interpreter for `xsl:evaluate` and runtime compilation
   under NativeAOT, XSD 1.1 and XML 1.1 input.
 
-- **Packaging**: 1.3.0. The public API (`XslCompiledTransform`, and the XSLT 3.0
+- **Packaging.** The public API (`XslCompiledTransform`, and the XSLT 3.0
   API `XsltCompiler` and `Xslt30Transformer`) is frozen: `src/Xsl3/PublicAPI.Shipped.txt` records it, and a change
   shows as a build warning until it is recorded. `Xsl3.Build` and `Xsl3.Cli` are published beside `Xsl3`, at its
   version.
@@ -369,8 +366,8 @@ From [SPEC.md §22](SPEC.md):
 | P7A | Streaming foundations | Complete for 1.1.0 ([close-out](docs/plan/p7a-closeout.md)) |
 | P7B | Bounded analysis close-out | Complete for 1.1.1: reviewed S1 1,000/1,000 and S2 155/155; original results preserved ([close-out](docs/plan/p7b-analysis-closeout.md#p7b-completion)) |
 | P7C | Positioned source-reader correctness | Complete for 1.1.2; Linux, Windows, NativeAOT and ordinary performance CI passed ([close-out and criteria](docs/plan/p7c-runtime-correctness.md)); no streaming support claim |
-| P7D | Schema-validation contracts | Bounded implementation for the next patch: basic lax/strip policies, six explicit case dispositions and saved/native regressions ([close-out](docs/plan/p7d-validation-contracts.md)); publication separate |
-| P7 | Streaming | [Qualification evidence, benchmarks and limitations](docs/plan/p7-production-evidence.md) |
+| P7D | Schema-validation contracts | Complete for 1.1.3 ([six-case closeout](docs/plan/p7d-validation-contracts.md)) |
+| P7 | Streaming | [Closed in 1.4.2](docs/plan/p7-closeout.md) |
 
 ## Licence
 

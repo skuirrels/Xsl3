@@ -77,7 +77,7 @@ with .NET 10.0.16. The Mac ran six pairs for streaming and four for tree.
 
 The Linux result depends on the host. An [earlier prototype](https://github.com/skuirrels/Xsl3/actions/runs/52399160483)
 on AMD took 14.1% longer than tree. The [attribute-only build](https://github.com/skuirrels/Xsl3/actions/runs/52387713918)
-missed the original fork throughput gate. See [PR #80](https://github.com/skuirrels/Xsl3/pull/80)
+missed the original fork throughput gate. See the [1.4.2 closeout](plan/p7-closeout.md)
 for the combined qualification. The paired comparison is diagnostic only.
 
 ### Smaller streaming nodes in 1.4.2
@@ -116,8 +116,9 @@ Median fork time was 1,582 → 1,388 ms streaming and 1,882 ms for the new tree 
 Only one of three streaming pairs was faster than the previous PR head.
 The timing ranges overlap, so the median change is inconclusive.
 The [previous qualification](https://github.com/skuirrels/Xsl3/actions/runs/52402396435)
-missed fork parity by 3.7%. [PR #80](https://github.com/skuirrels/Xsl3/pull/80)
-tracks the original gates for the new head.
+missed fork parity by 3.7%. The [final qualification](plan/p7-closeout.md#throughput-and-first-output)
+of the released 1.4.2 code passed all seven throughput targets. On that host,
+100 MB fork took 2,295.7 ms streaming and 2,689.5 ms on trees.
 
 ## Streaming allocations in 1.4.1
 

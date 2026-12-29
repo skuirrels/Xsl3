@@ -1,5 +1,25 @@
 # P7 agent handoff
 
+## Phase 7 closed on 29 December 2026
+
+[Xsl3 1.4.2](https://github.com/skuirrels/Xsl3/releases/tag/v1.4.2) completes Phase 7.
+The [final Linux x64 qualification](p7-closeout.md) passed all seven throughput
+targets and all 32 memory checks. The earlier fork misses below apply to
+intermediate builds. No Phase 7 implementation or release is pending.
+
+- Since 1.4.0, newly compiled stylesheets that request streaming use forward
+  execution for eligible Strict inputs through both public APIs. Ordinary
+  stylesheets and existing trees keep tree execution. To opt out, set
+  `XsltSettings.StreamedExecution = false` before compilation. See the
+  [example](../getting-started.md#streaming-xml).
+- [PR #78](https://github.com/skuirrels/Xsl3/pull/78) closed without merging.
+  The released policy has no automatic input-size threshold.
+- Keep the [original gates](p7-completion.md#requirements-and-evidence) for
+  future streaming changes. The [strict audit](p7-production-evidence.md#default-selection-checks)
+  records 15 known failures. Fork timing varies by host and its cumulative
+  allocations can exceed tree execution even with lower peak memory.
+  Use a reproducible workload to investigate any future regression.
+
 ## 1.4.2 projected fork and streaming attributes
 
 The [original qualification](https://github.com/skuirrels/Xsl3/actions/runs/52387713918)
@@ -11,9 +31,10 @@ See the [fork comparison](../performance.md#projected-fork-on-100-mb-inputs)
 and [PR #80](https://github.com/skuirrels/Xsl3/pull/80) for qualification.
 The [qualification of `5ebace2`](https://github.com/skuirrels/Xsl3/actions/runs/52402396435)
 passed both memory checks but missed 100 MB fork parity by 3.7%. The
-[next runtime](../performance.md#smaller-streaming-nodes-in-142) moves
-optional metadata off the common node path. The separate size threshold
-remains excluded.
+[smaller nodes](../performance.md#smaller-streaming-nodes-in-142) in the
+released build move optional metadata off the common node path.
+[Qualification of `9a2b402`](https://github.com/skuirrels/Xsl3/actions/runs/52477208794)
+recorded a 100 MB fork stream/tree ratio of 0.854.
 
 [Paired measurements](../performance.md#streaming-allocations-in-142) compare
 1.4.1 with `97a0ded` and retain the initial `de2d48c` results.
@@ -46,7 +67,7 @@ The default forward-selection and 256-event proposals in the historical entries 
 that saved head. Supported streaming still requires the original memory and throughput gates.
 See the [checkpoint release notes](../releases/1.3.2.md).
 
-## Current qualification status, 24 November 2026
+## Historical qualification status, 24 November 2026
 
 Streaming in v1.3.4 is experimental and opt-in. Tree execution is the
 default and `supports-streaming` is `no`. Full qualification requires all 32 original memory
@@ -476,7 +497,7 @@ Further P7 implementation was paused here. On 1 November 2026 the owner resumed 
 a fresh baseline of 1.1.7, then phase A (S3–S6 acceptance accounting); see [phase A](p7-phase-a.md).
 Do not resume the earlier open-ended goal. Full streaming remains experimental and unsupported; `supports-streaming` is `no`.
 
-## Released baseline
+## Historical 1.1.7 baseline
 
 - Start future work from `v1.1.7`, commit `b0bf3bb3464e319048c230191577f86c326b5cdb`, or a
   newly verified descendant of main. [PR #27](https://github.com/skuirrels/Xsl3/pull/27) is merged.
@@ -497,7 +518,7 @@ source; the handoff documentation was added afterward. Do not assume the active 
 `docs/.DS_Store`, `eng/__pycache__/` and `eng/tests/__pycache__/`. Inspect status and refs before
 changing branches. The older `p7-native-initialization` worktree is not the released baseline.
 
-## Completed release verification
+## 1.1.7 release verification
 
 | Evidence | Result |
 |---|---|
@@ -513,7 +534,7 @@ These are release compatibility checks. Ordinary CI success does not satisfy the
 streaming memory or throughput gates. Recheck live CI and package state before making a later release claim.
 NuGet environment approval is reserved for the owner by the release workflow; do not self-approve it.
 
-## Remaining full P7 work
+## Historical work remaining at 1.1.7
 
 Read the original [streaming plan](p7-streaming.md), the requirements table in
 [P7 completion](p7-completion.md#requirements-and-evidence), and
@@ -537,7 +558,7 @@ their named commits, not current completion claims.
 
 The checkpoint retains failures in merge, fork and source-document push RSS, plus throughput failures.
 Exact ratios elsewhere belong to specific historical candidates/hosts; they are not measurements of
-`v1.1.7`. There is no complete full-P7 qualification of the released tree. No startup subtraction,
+`v1.1.7`. The 1.1.7 tree lacked full P7 qualification. No startup subtraction,
 disabled globalization, relaxed budget, omitted workload or altered expected output can establish a pass.
 
 Private compositions such as `feature/p7-composed-compact` / `b2316fd` and `c7da793` were **not adopted**.
@@ -545,7 +566,7 @@ Local wins did not resolve all hosted failures. The final private combined bench
 the owner's stop; partial output cannot qualify acceptance. Do not resume that run or cherry-pick its
 experiments as if they had been released. Re-review and freshly qualify any proposed adoption.
 
-## Evidence availability and reproduction
+## 1.1.7 evidence availability and reproduction
 
 The ignored local `artifacts/` directory disappeared during release verification. The development log
 still records historical paths and measurements, but those paths are not portable evidence and their
