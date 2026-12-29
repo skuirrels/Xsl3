@@ -1,5 +1,7 @@
 # Phase 7 streaming qualification for 1.4.0
 
+See the [Phase 7 closeout](p7-closeout.md) for the final 1.4.2 qualification.
+
 The reference is [v1.3.22](https://github.com/skuirrels/Xsl3/tree/0ed22971c9c07f8f705ced95a678f32b312e2da9).
 The [original acceptance criteria](p7-completion.md#requirements-and-evidence) apply.
 The tables below track successive candidates. Each comparison is specific to its own host.

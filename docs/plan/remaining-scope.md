@@ -1,8 +1,8 @@
 # Remaining scope: everything after P5
 
-> **Streaming in 1.4.0**. See [qualification and measurements](p7-production-evidence.md)
-> and the [handoff](p7-handoff.md) for the supported defaults. The original requirements
-> remain in force. Earlier release and integration notes below describe historical revisions.
+> **Phase 7 closed on 29 December 2026 with Xsl3 1.4.2.** See the
+> [final qualification](p7-closeout.md) and [maintenance handoff](p7-handoff.md).
+> The original gates remain in force. Earlier progress entries describe historical revisions.
 
 > **Historical handoff, 2026-11-05:** the owner resumed the full P7 objective: “continue with phase 7 until it's complete”.
 > Phase A accounting shipped in 1.2.0, and extension review and further evidence shipped in 1.3.0.
@@ -505,7 +505,7 @@ identical across packages (override-v-005, override-f-031).
 
 ### 7. Phase 7: streaming (§17; 6–12 person-months)
 
-**Current status** is recorded in the [streaming handoff](p7-handoff.md).
+**Closed in 1.4.2.** The [streaming handoff](p7-handoff.md) records the supported defaults and limitations.
 The [completion plan](p7-completion.md#requirements-and-evidence) retains the original gates.
 P7A shipped in 1.1.0; [P7B is complete](p7b-analysis-closeout.md#p7b-completion) with reviewed
 S1 1,000/0/0 and reviewed S2 155/0/0. Original raw profiles remain retained separately.
