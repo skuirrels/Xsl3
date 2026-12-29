@@ -25,18 +25,56 @@ internal sealed partial class StreamedDocument : IXPathNavigable, IDisposable
         internal string LocalName = "", Namespace = "", Prefix = "", Text = "", BaseUri = "", Language = "";
         internal Attribute[] Attributes = Array.Empty<Attribute>();
         internal Namespace[] Namespaces = Array.Empty<Namespace>();
-        // Immutable namespace headers only: clones can share a resolved scope without
-        // retaining descendants or transferring a source NameTable into a fork view.
-        internal Namespace[]? InScopeNamespaces;
         internal IXmlSchemaInfo? Schema;
         internal bool EmptyElement, Ended, ChildrenStarted, Consumed, Skipped, NoNext;
         internal bool ObservedStart, ObservedEnd;
         // Observer annotations die with this frame, or survive through explicit replay/copy provenance.
         internal object? ObserverValues;
-        internal object? RuntimeFacts;
         internal long FirstChild = -1, NextSibling = -1;
-        internal ReplayBuffer? Replay;
-        internal StreamedValueReplay.Value? ValueReplay;
+
+        // Most source and fork frames never need these references. Prongs can
+        // publish facts on the same original frame, so install the holder once.
+        private sealed class Extras
+        {
+            internal Namespace[]? InScopeNamespaces;
+            internal object? RuntimeFacts;
+            internal ReplayBuffer? Replay;
+            internal StreamedValueReplay.Value? ValueReplay;
+        }
+
+        private Extras? _extras;
+        private Extras EnsureExtras() => LazyInitializer.EnsureInitialized(ref _extras, static () => new Extras());
+
+        internal ReplayBuffer? Replay
+        {
+            get => _extras?.Replay;
+            set => EnsureExtras().Replay = value;
+        }
+
+        internal StreamedValueReplay.Value? ValueReplay
+        {
+            get => _extras?.ValueReplay;
+            set => EnsureExtras().ValueReplay = value;
+        }
+
+        internal object? RuntimeFacts
+        {
+            get => Volatile.Read(ref _extras) is { } extras ? Volatile.Read(ref extras.RuntimeFacts) : null;
+            set => Volatile.Write(ref EnsureExtras().RuntimeFacts, value);
+        }
+
+        internal bool TryPublishFacts(object value, object? observed) =>
+            ReferenceEquals(Interlocked.CompareExchange(ref EnsureExtras().RuntimeFacts, value, observed), observed);
+
+        // Immutable namespace headers only. Clones can share the resolved scope.
+        internal Namespace[]? InScopeNamespaces
+        {
+            get => Volatile.Read(ref _extras) is { } extras ? Volatile.Read(ref extras.InScopeNamespaces) : null;
+            set => EnsureExtras().InScopeNamespaces = value;
+        }
+
+        internal Namespace[] PublishNamespaces(Namespace[] scope) =>
+            Interlocked.CompareExchange(ref EnsureExtras().InScopeNamespaces, scope, null) ?? scope;
 
         // Only the private shallow-copy cursor sees these descendants. A slot
         // always has the same parent slot, and is reused only after its subtree
@@ -65,7 +103,7 @@ internal sealed partial class StreamedDocument : IXPathNavigable, IDisposable
             LocalName = Namespace = Prefix = Text = BaseUri = Language = "";
             Attributes = Array.Empty<Attribute>();
             Namespaces = Array.Empty<Namespace>();
-            InScopeNamespaces = null;
+            if (_extras != null) _extras.InScopeNamespaces = null;
             Schema = null;
         }
     }

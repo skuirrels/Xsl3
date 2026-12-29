@@ -206,9 +206,6 @@ internal sealed class StreamedNavigator : XPathNavigator
 
     private static readonly StreamedDocument.Namespace[] s_xmlNamespaces = [new("xml", "http://www.w3.org/XML/1998/namespace", -1)];
 
-    private static StreamedDocument.Namespace[] PublishNamespaces(StreamedDocument.Node node, StreamedDocument.Namespace[] scope) =>
-        Interlocked.CompareExchange(ref node.InScopeNamespaces, scope, null) ?? scope;
-
     private StreamedDocument.Namespace[] Namespaces()
     {
         // Headers do not change after publication. A frame without declarations inherits
@@ -217,12 +214,12 @@ internal sealed class StreamedNavigator : XPathNavigator
         StreamedDocument.Node? owner = _node;
         while (owner != null)
         {
-            if (Volatile.Read(ref owner.InScopeNamespaces) is { } cached)
-                return ReferenceEquals(owner, _node) ? cached : PublishNamespaces(_node, cached);
+            if (owner.InScopeNamespaces is { } cached)
+                return ReferenceEquals(owner, _node) ? cached : _node.PublishNamespaces(cached);
             if (owner.Namespaces.Length != 0) break;
             owner = owner.Parent;
         }
-        if (owner == null) return PublishNamespaces(_node, s_xmlNamespaces);
+        if (owner == null) return _node.PublishNamespaces(s_xmlNamespaces);
 
         var found = new HashSet<string>(StringComparer.Ordinal);
         var result = new List<StreamedDocument.Namespace>();
@@ -230,7 +227,7 @@ internal sealed class StreamedNavigator : XPathNavigator
         {
             // A published ancestor scope has the same nearest-first declarations
             // as the remaining walk, including empty bindings and original owners.
-            if (!ReferenceEquals(node, owner) && Volatile.Read(ref node.InScopeNamespaces) is { } inherited)
+            if (!ReferenceEquals(node, owner) && node.InScopeNamespaces is { } inherited)
             {
                 foreach (StreamedDocument.Namespace ns in inherited)
                     if (found.Add(ns.Prefix)) result.Add(ns);
@@ -243,8 +240,8 @@ internal sealed class StreamedNavigator : XPathNavigator
             }
         }
         if (found.Add("xml")) result.Add(s_xmlNamespaces[0]);
-        StreamedDocument.Namespace[] scope = PublishNamespaces(owner, result.ToArray());
-        return ReferenceEquals(owner, _node) ? scope : PublishNamespaces(_node, scope);
+        StreamedDocument.Namespace[] scope = owner.PublishNamespaces(result.ToArray());
+        return ReferenceEquals(owner, _node) ? scope : _node.PublishNamespaces(scope);
     }
     private int NamespaceIndex(StreamedDocument.Namespace[] list, int start, XPathNamespaceScope scope)
     {
