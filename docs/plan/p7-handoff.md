@@ -1,5 +1,26 @@
 # P7 agent handoff
 
+## 1.4.2 projected fork and streaming attributes
+
+The [original qualification](https://github.com/skuirrels/Xsl3/actions/runs/52387713918)
+of `1cbc40d` passed the memory checks and six throughput targets. Fork
+missed parity with tree. The combined runtime at `97a0ded` lets a pair of
+projected workers claim a range of events and release their references as
+they read. Detachment clears even the unread part of a claimed range.
+See the [fork comparison](../performance.md#projected-fork-on-100-mb-inputs)
+and [PR #80](https://github.com/skuirrels/Xsl3/pull/80) for qualification.
+The [qualification of `5ebace2`](https://github.com/skuirrels/Xsl3/actions/runs/52402396435)
+passed both memory checks but missed 100 MB fork parity by 3.7%. The
+[next runtime](../performance.md#smaller-streaming-nodes-in-142) moves
+optional metadata off the common node path. The separate size threshold
+remains excluded.
+
+[Paired measurements](../performance.md#streaming-allocations-in-142) compare
+1.4.1 with `97a0ded` and retain the initial `de2d48c` results.
+A private shallow copy can reuse one cleared attribute array. The caller's root, active descendants and general navigation keep
+their existing ownership. Streaming eligibility, fork settings and the
+original Linux x64 memory and throughput gates are unchanged.
+
 ## 1.4.1 streaming allocations
 
 The [shallow-copy measurements](../performance.md#streaming-allocations-in-141)

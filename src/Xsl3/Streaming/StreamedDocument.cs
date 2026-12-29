@@ -25,18 +25,56 @@ internal sealed partial class StreamedDocument : IXPathNavigable, IDisposable
         internal string LocalName = "", Namespace = "", Prefix = "", Text = "", BaseUri = "", Language = "";
         internal Attribute[] Attributes = Array.Empty<Attribute>();
         internal Namespace[] Namespaces = Array.Empty<Namespace>();
-        // Immutable namespace headers only: clones can share a resolved scope without
-        // retaining descendants or transferring a source NameTable into a fork view.
-        internal Namespace[]? InScopeNamespaces;
         internal IXmlSchemaInfo? Schema;
         internal bool EmptyElement, Ended, ChildrenStarted, Consumed, Skipped, NoNext;
         internal bool ObservedStart, ObservedEnd;
         // Observer annotations die with this frame, or survive through explicit replay/copy provenance.
         internal object? ObserverValues;
-        internal object? RuntimeFacts;
         internal long FirstChild = -1, NextSibling = -1;
-        internal ReplayBuffer? Replay;
-        internal StreamedValueReplay.Value? ValueReplay;
+
+        // Most source and fork frames never need these references. Prongs can
+        // publish facts on the same original frame, so install the holder once.
+        private sealed class Extras
+        {
+            internal Namespace[]? InScopeNamespaces;
+            internal object? RuntimeFacts;
+            internal ReplayBuffer? Replay;
+            internal StreamedValueReplay.Value? ValueReplay;
+        }
+
+        private Extras? _extras;
+        private Extras EnsureExtras() => LazyInitializer.EnsureInitialized(ref _extras, static () => new Extras());
+
+        internal ReplayBuffer? Replay
+        {
+            get => _extras?.Replay;
+            set => EnsureExtras().Replay = value;
+        }
+
+        internal StreamedValueReplay.Value? ValueReplay
+        {
+            get => _extras?.ValueReplay;
+            set => EnsureExtras().ValueReplay = value;
+        }
+
+        internal object? RuntimeFacts
+        {
+            get => Volatile.Read(ref _extras) is { } extras ? Volatile.Read(ref extras.RuntimeFacts) : null;
+            set => Volatile.Write(ref EnsureExtras().RuntimeFacts, value);
+        }
+
+        internal bool TryPublishFacts(object value, object? observed) =>
+            ReferenceEquals(Interlocked.CompareExchange(ref EnsureExtras().RuntimeFacts, value, observed), observed);
+
+        // Immutable namespace headers only. Clones can share the resolved scope.
+        internal Namespace[]? InScopeNamespaces
+        {
+            get => Volatile.Read(ref _extras) is { } extras ? Volatile.Read(ref extras.InScopeNamespaces) : null;
+            set => EnsureExtras().InScopeNamespaces = value;
+        }
+
+        internal Namespace[] PublishNamespaces(Namespace[] scope) =>
+            Interlocked.CompareExchange(ref EnsureExtras().InScopeNamespaces, scope, null) ?? scope;
 
         // Only the private shallow-copy cursor sees these descendants. A slot
         // always has the same parent slot, and is reused only after its subtree
@@ -65,7 +103,7 @@ internal sealed partial class StreamedDocument : IXPathNavigable, IDisposable
             LocalName = Namespace = Prefix = Text = BaseUri = Language = "";
             Attributes = Array.Empty<Attribute>();
             Namespaces = Array.Empty<Namespace>();
-            InScopeNamespaces = null;
+            if (_extras != null) _extras.InScopeNamespaces = null;
             Schema = null;
         }
     }
@@ -366,7 +404,7 @@ internal sealed partial class StreamedDocument : IXPathNavigable, IDisposable
         || type == XmlNodeType.SignificantWhitespace && _reader.XmlSpace == XmlSpace.Preserve
         || _space == XmlSpace.Preserve && _open.Count > 1;
 
-    private void ReadNext(List<Node>? copyFrames = null)
+    private void ReadNext(CopyFrames? copyFrames = null)
     {
         if (_notifying) throw PositionError(); // observer rules cannot consume the reader recursively
         long previous = _number;
@@ -377,7 +415,7 @@ internal sealed partial class StreamedDocument : IXPathNavigable, IDisposable
         if (_consuming != 0 && _current.Number > previous) Consumed(_current);
     }
 
-    private void ReadNextCore(List<Node>? copyFrames)
+    private void ReadNextCore(CopyFrames? copyFrames)
     {
         Check();
         if (Root.Ended) throw PositionError();
@@ -426,7 +464,8 @@ internal sealed partial class StreamedDocument : IXPathNavigable, IDisposable
                     // Reader headers give an upper bound including namespace declarations. Keep
                     // the final attribute array directly; ordinary elements need no temporary lists.
                     int headerAttributeCount = _reader.AttributeCount;
-                    Attribute[] attributes = headerAttributeCount == 0 ? Array.Empty<Attribute>() : new Attribute[headerAttributeCount];
+                    Attribute[] attributes = headerAttributeCount == 0 ? Array.Empty<Attribute>()
+                        : copyFrames?.TakeAttributes(headerAttributeCount) ?? new Attribute[headerAttributeCount];
                     int attributeCount = 0;
                     List<Namespace>? namespaces = null;
                     if (headerAttributeCount != 0 && _reader.MoveToFirstAttribute())
@@ -536,14 +575,14 @@ internal sealed partial class StreamedDocument : IXPathNavigable, IDisposable
         }
     }
 
-    private Node Child(XPathNodeType kind, List<Node>? copyFrames)
+    private Node Child(XPathNodeType kind, CopyFrames? copyFrames)
     {
         Node parent = _open[^1];
         Node? original = (_reader as ForkEventReader)?.Position;
         long number = original?.Number ?? _number + 1;
         _number = Math.Max(_number, number);
         Node node = copyFrames == null ? new Node(number, kind, parent) { Original = original }
-            : Node.CopyChild(copyFrames, number, kind, parent);
+            : Node.CopyChild(copyFrames.Nodes, number, kind, parent);
         // The private copy cursor only emits the text value. A merged or
         // suppressed text event may never become _current, so its slot must
         // not capture metadata that would outlive the enclosing element.

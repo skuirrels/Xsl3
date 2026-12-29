@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.4.2](https://github.com/skuirrels/Xsl3/releases/tag/v1.4.2) — 2026-12-29
+
+- Reuse one small, cleared attribute array during eligible streamed shallow
+  copies. On 100 MB identity and `xsl:source-document` inputs, cumulative
+  managed allocations fell 36.0% from 1.4.1 on macOS and Linux ARM64.
+- Let two projected `xsl:fork` workers claim groups of published input events
+  and release their references independently. The input limit is unchanged.
+- Allocate optional streaming node metadata on demand. This saved another
+  139 MiB per 100 MB fork transform compared with the earlier PR build.
+  See the [release notes](docs/releases/1.4.2.md) and [benchmarks](docs/performance.md#streaming-allocations-in-142).
+
 ## [1.4.1](https://github.com/skuirrels/Xsl3/releases/tag/v1.4.1) — 2026-12-28
 
 - Reuse temporary XML nodes at each nesting depth during eligible streamed

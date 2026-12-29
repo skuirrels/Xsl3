@@ -22,6 +22,9 @@ internal sealed class StreamTee<T> : IDisposable where T : class
     private readonly CancellationToken _cancellation;
     private readonly CancellationTokenRegistration _registration;
     private readonly T?[] _events;
+    // A projected pair shares each immutable payload, but each worker releases
+    // its own reference. Other reader counts retain one ring and per-slot counts.
+    private readonly T?[]? _second;
     private readonly int[] _remaining;
     private readonly int _slotMask;
     // Each prong claims its own epochs. Space the independently updated counters
@@ -59,7 +62,7 @@ internal sealed class StreamTee<T> : IDisposable where T : class
     // A batch can fill only space reserved from this same ring. Staged payloads plus
     // published payloads never exceed capacity; staging adds only a reference array.
     internal StreamTee(Func<Memory<T?>, Batch> readSource, int readers, int capacity, CancellationToken cancellation = default,
-        ForkCaller? productionCaller = null)
+        ForkCaller? productionCaller = null, bool separateReaders = false)
     {
         ArgumentNullException.ThrowIfNull(readSource);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(readers);
@@ -71,7 +74,9 @@ internal sealed class StreamTee<T> : IDisposable where T : class
         _slotMask = (capacity & (capacity - 1)) == 0 ? capacity - 1 : -1;
         _events = new T?[capacity];
         _staging = new T?[capacity];
-        _remaining = new int[capacity];
+        if (separateReaders && readers == 2 && productionCaller != null)
+            _second = new T?[capacity];
+        _remaining = _second == null ? new int[capacity] : Array.Empty<int>();
         _positions = new ReaderPosition[readers];
         _readers = new Reader[readers];
         _active = readers;
@@ -85,7 +90,19 @@ internal sealed class StreamTee<T> : IDisposable where T : class
     private int Slot(long position) => _slotMask >= 0 ? (int)position & _slotMask : (int)(position % _events.Length);
 
     internal Reader GetReader(int index) => _readers[index];
-    internal int BufferedCount { get { lock (_gate) return (int)(_next - _first); } }
+    internal int BufferedCount
+    {
+        get
+        {
+            lock (_gate)
+            {
+                long first = _first;
+                if (_second != null)
+                    while (first < _next && PairReleased(Slot(first))) first++;
+                return (int)(_next - first);
+            }
+        }
+    }
     internal int HighWaterMark { get { lock (_gate) return _highWaterMark; } }
     internal int WaitingReaders { get { lock (_gate) return _waiting; } }
     internal int ActiveReaders => Volatile.Read(ref _active);
@@ -93,6 +110,9 @@ internal sealed class StreamTee<T> : IDisposable where T : class
     internal sealed class Reader(StreamTee<T> owner, int index) : IDisposable
     {
         internal T? Read() => owner.Read(index);
+
+        // The fork adapter owns this cursor for the lifetime of one worker.
+        internal Window OpenWindow() => new(owner, index);
         // The predicate inspects immutable headers while the ring is locked. It must
         // not perform I/O, request another event or call back into a prong.
         internal T? ReadUntil(Predicate<T> stop) => owner.Read(index, stop);
@@ -101,12 +121,72 @@ internal sealed class StreamTee<T> : IDisposable where T : class
         public void Dispose() => owner.Detach(index);
     }
 
+    internal sealed class Window(StreamTee<T> owner, int index) : IDisposable
+    {
+        private readonly T?[] _events = owner.Events(index);
+        private long _position, _end;
+
+        internal T? Read()
+        {
+            if (owner._second == null) return owner.Read(index);
+            owner._cancellation.ThrowIfCancellationRequested();
+            if (_position == _end)
+            {
+                ref long cursor = ref owner._positions[index].Value;
+                long start = Volatile.Read(ref cursor);
+                ObjectDisposedException.ThrowIf(owner._disposed || start < 0, owner);
+                long end = Volatile.Read(ref owner._next);
+                // Claim this publication as a group. Keep unread references in
+                // the ring so each still counts against the source reservation.
+                if (start >= end || Interlocked.CompareExchange(ref cursor, end, start) != start)
+                    return owner.Read(index);
+                _position = start;
+                _end = end;
+            }
+            long position = _position++;
+            T? item = Interlocked.Exchange(ref _events[owner.Slot(position)], null);
+            // Detach can retire even a claimed range before its worker unwinds.
+            ObjectDisposedException.ThrowIf(item == null, owner);
+            if (Volatile.Read(ref owner._next) - position == _events.Length)
+                lock (owner._gate) owner.ReleaseHead();
+            return item;
+        }
+
+        internal T? ReadUntilImmutable(Predicate<T> stop)
+        {
+            while (_position < _end)
+            {
+                T? item = Read();
+                if (item == null || stop(item)) return item;
+            }
+            return owner.ReadImmutable(index, stop);
+        }
+
+        public void Dispose() => owner.Detach(index);
+    }
+
     private void Wake()
     {
         lock (_gate) Monitor.PulseAll(_gate);
     }
 
-    // Claim a published position before releasing its remaining-reader count. The same
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private T?[] Events(int reader) => reader == 0 || _second == null ? _events : _second;
+
+    // Keep a claimed slot occupied until the worker has its payload. In the
+    // two-lane ring only a full queue needs an immediate producer wakeup.
+    // Exchange orders the clear before the publication check, paired with
+    // the publisher's exchange and rescan when it fills the final slot.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private bool Release(int reader, long position)
+    {
+        int slot = Slot(position);
+        if (_second == null) return Interlocked.Decrement(ref _remaining[slot]) == 0;
+        Interlocked.Exchange(ref Events(reader)[slot], null);
+        return Volatile.Read(ref _next) - position == _events.Length;
+    }
+
+    // Claim a published position before releasing its reference. The same
     // atomic claim under the gate prevents aliases or detachment from duplicating a read.
     private bool TryReadBuffered(int reader, out T? item)
     {
@@ -116,10 +196,10 @@ internal sealed class StreamTee<T> : IDisposable where T : class
         if (position < Volatile.Read(ref _next))
         {
             int slot = Slot(position);
-            T? result = Volatile.Read(ref _events[slot]);
+            T? result = Volatile.Read(ref Events(reader)[slot]);
             if (result != null && Interlocked.CompareExchange(ref _positions[reader].Value, position + 1, position) == position)
             {
-                if (Interlocked.Decrement(ref _remaining[slot]) == 0)
+                if (Release(reader, position))
                     lock (_gate) ReleaseHead();
                 item = result;
                 return true;
@@ -155,7 +235,7 @@ internal sealed class StreamTee<T> : IDisposable where T : class
         while (end < published)
         {
             _cancellation.ThrowIfCancellationRequested();
-            T? item = Volatile.Read(ref _events[Slot(end)]);
+            T? item = Volatile.Read(ref Events(reader)[Slot(end)]);
             // An alias may already have claimed/released this epoch. Retry through
             // the ordinary path rather than inspecting a reused or empty slot.
             if (item == null) return false;
@@ -167,11 +247,19 @@ internal sealed class StreamTee<T> : IDisposable where T : class
             match = null;
             return false;
         }
-        // Every claimed epoch still owns this reader's count until the complete
-        // range has been released. Neither an alias nor detachment can free it early.
+        // Holding the first slot pins the entire range against reuse. A pair
+        // therefore needs only one release handshake per contiguous claim.
+        if (_second != null)
+        {
+            T?[] lane = Events(reader);
+            for (long position = start + 1; position < end; position++)
+                Volatile.Write(ref lane[Slot(position)], null);
+            if (Release(reader, start)) lock (_gate) ReleaseHead();
+            return true;
+        }
         bool released = false;
         for (long position = start; position < end; position++)
-            if (Interlocked.Decrement(ref _remaining[Slot(position)]) == 0) released = true;
+            if (Release(reader, position)) released = true;
         if (released) lock (_gate) ReleaseHead();
         return true;
     }
@@ -194,15 +282,14 @@ internal sealed class StreamTee<T> : IDisposable where T : class
                         do
                         {
                             int slot = Slot(position);
-                            T result = _events[slot]!;
+                            T result = Events(reader)[slot]!;
                             if (Interlocked.CompareExchange(ref _positions[reader].Value, position + 1, position) != position)
                             {
                                 position = Volatile.Read(ref _positions[reader].Value);
                                 ObjectDisposedException.ThrowIf(position < 0, this);
                                 continue;
                             }
-                            position++;
-                            Interlocked.Decrement(ref _remaining[slot]);
+                            Release(reader, position++);
                             if (stop == null || stop(result)) return result;
                             _cancellation.ThrowIfCancellationRequested();
                         } while (position < _next);
@@ -222,6 +309,7 @@ internal sealed class StreamTee<T> : IDisposable where T : class
                 {
                     if (!_productionRequested)
                     {
+                        if (_second != null) ReleaseHead();
                         _productionRequested = true;
                         NotifyProduction();
                     }
@@ -230,6 +318,7 @@ internal sealed class StreamTee<T> : IDisposable where T : class
                     finally { _sourceWaiters[reader]--; }
                     continue;
                 }
+                if (_second != null) ReleaseHead();
                 if (_producing || _next - _first == _events.Length)
                 {
                     WaitForPublication(reader, waitingForSpace: !_producing);
@@ -288,6 +377,7 @@ internal sealed class StreamTee<T> : IDisposable where T : class
         int available;
         lock (_gate)
         {
+            if (_second != null && _productionRequested) ReleaseHead();
             if (!_productionRequested || _producing || _complete || _disposed || _active == 0
                 || _cancellation.IsCancellationRequested || _next - _first == _events.Length) return false;
             // An empty scan has not satisfied a waiting read. A detached
@@ -329,7 +419,7 @@ internal sealed class StreamTee<T> : IDisposable where T : class
         {
             if (_disposed || _active == 0) return;
             Publish(count);
-            Array.Clear(_staging, 0, count);
+            if (_second == null) Array.Clear(_staging, 0, count);
             Volatile.Write(ref _publicationVersion, _publicationVersion + 1);
             Monitor.PulseAll(_gate);
         }
@@ -337,6 +427,25 @@ internal sealed class StreamTee<T> : IDisposable where T : class
 
     private void Publish(int count)
     {
+        if (_second != null)
+        {
+            if (count == 0) return;
+            ReleaseHead();
+            int slot = Slot(_next);
+            int firstPart = Math.Min(count, _events.Length - slot);
+            for (int reader = 0; reader < 2; reader++)
+            {
+                if (Volatile.Read(ref _positions[reader].Value) < 0) continue;
+                T?[] lane = Events(reader);
+                Array.Copy(_staging, 0, lane, slot, firstPart);
+                if (firstPart < count) Array.Copy(_staging, firstPart, lane, 0, count - firstPart);
+            }
+            Array.Clear(_staging, 0, count);
+            Interlocked.Exchange(ref _next, _next + count);
+            _highWaterMark = Math.Max(_highWaterMark, (int)(_next - _first));
+            if (_next - _first == _events.Length) ReleaseHead();
+            return;
+        }
         long next = _next;
         for (int i = 0; i < count; i++)
         {
@@ -400,6 +509,9 @@ internal sealed class StreamTee<T> : IDisposable where T : class
         }
     }
 
+    private bool PairReleased(int slot) =>
+        Volatile.Read(ref _events[slot]) == null && Volatile.Read(ref _second![slot]) == null;
+
     private void ReleaseHead()
     {
         bool wasFull = _next - _first == _events.Length;
@@ -407,8 +519,15 @@ internal sealed class StreamTee<T> : IDisposable where T : class
         while (_first < _next)
         {
             int slot = Slot(_first);
-            if (Volatile.Read(ref _remaining[slot]) != 0) break;
-            _events[slot] = null;
+            if (_second != null)
+            {
+                if (!PairReleased(slot)) break;
+            }
+            else
+            {
+                if (Volatile.Read(ref _remaining[slot]) != 0) break;
+                _events[slot] = null;
+            }
             _first++;
         }
         if (first != _first)
@@ -427,7 +546,10 @@ internal sealed class StreamTee<T> : IDisposable where T : class
             long position = Interlocked.Exchange(ref _positions[reader].Value, -1);
             if (position < 0) return;
             Volatile.Write(ref _active, _active - 1);
-            for (; position < _next; position++) Interlocked.Decrement(ref _remaining[Slot(position)]);
+            // A detached lane is never published to again. Retire even the
+            // unread part of its window without waiting for worker cleanup.
+            if (_second != null) Array.Clear(Events(reader));
+            else for (; position < _next; position++) Release(reader, position);
             ReleaseHead();
             Monitor.PulseAll(_gate);
         }
@@ -441,6 +563,7 @@ internal sealed class StreamTee<T> : IDisposable where T : class
             _disposed = true;
             foreach (ref var reader in _positions.AsSpan()) Interlocked.Exchange(ref reader.Value, -1);
             Array.Clear(_events);
+            if (_second != null) Array.Clear(_second);
             Array.Clear(_remaining);
             _first = _next;
             Volatile.Write(ref _active, 0);

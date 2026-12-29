@@ -21,7 +21,7 @@ internal sealed class StreamedFrameFacts : IDisposable
     internal bool TryGet<T>(StreamedDocument.Node node, out T? value) where T : class
     {
         node = node.Original ?? node;
-        for (Entry? entry = Volatile.Read(ref node.RuntimeFacts) as Entry; entry != null; entry = entry.Next)
+        for (Entry? entry = node.RuntimeFacts as Entry; entry != null; entry = entry.Next)
             if (Live(entry, out var scope) && ReferenceEquals(scope, this)) { value = (T)entry.Value; return true; }
         value = null;
         return false;
@@ -35,7 +35,7 @@ internal sealed class StreamedFrameFacts : IDisposable
         T? created = null;
         while (true)
         {
-            object? observed = Volatile.Read(ref node.RuntimeFacts);
+            object? observed = node.RuntimeFacts;
             var live = new List<Entry>();
             for (Entry? entry = observed as Entry; entry != null; entry = entry.Next)
             {
@@ -47,7 +47,7 @@ internal sealed class StreamedFrameFacts : IDisposable
             Entry? next = null;
             for (int i = live.Count - 1; i >= 0; i--) next = new(live[i].Scope, live[i].Value, next);
             var updated = new Entry(_reference, created, next);
-            if (ReferenceEquals(Interlocked.CompareExchange(ref node.RuntimeFacts, updated, observed), observed)) return created;
+            if (node.TryPublishFacts(updated, observed)) return created;
         }
     }
 
