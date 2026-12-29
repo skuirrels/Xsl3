@@ -32,6 +32,8 @@ On the [1.4.0 Linux qualification run](docs/plan/p7-production-evidence.md), str
 took 3.3–34.0% less time than tree execution across seven 100 MB workloads.
 A separate Linux comparison found fork 16.6% slower than tree. In 1.4.2,
 two projected `xsl:fork` workers can read published events in groups.
+[Smaller streaming nodes](docs/performance.md#smaller-streaming-nodes-in-142)
+also reduce cumulative allocations for this workload.
 [Results vary by host](docs/performance.md#projected-fork-on-100-mb-inputs).
 Benchmark on your target host if you rely on `xsl:fork`.
 

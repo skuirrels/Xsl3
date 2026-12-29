@@ -117,6 +117,36 @@ public class StreamedForkProjectionTests
     }
 
     [Fact]
+    public void ProjectedWorkersDoNotPayForUnusedFrameMetadata()
+    {
+        const int rows = 8192;
+        using var reader = XmlReader.Create(new StringReader(
+            "<doc>" + string.Concat(Enumerable.Repeat("<row/>", rows)) + "</doc>"));
+        using var document = new StreamedDocument(reader);
+        using var fork = document.Fork((StreamedNavigator)document.CreateNavigator(), Projection());
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var allocations = new long[2];
+        fork.Run(Enumerable.Range(0, allocations.Length).Select<int, Action<StreamedNavigator, CancellationToken>>(
+            index => (view, _) =>
+            {
+                Assert.True(view.MoveToFirstChild());
+                Assert.True(view.MoveToFirstChild());
+                // Warm the sibling path and count only this worker's navigation.
+                Assert.True(view.MoveToNext());
+                int count = 2;
+                long before = GC.GetAllocatedBytesForCurrentThread();
+                while (view.MoveToNext()) count++;
+                allocations[index] = GC.GetAllocatedBytesForCurrentThread() - before;
+                Assert.Equal(rows, count);
+            }).ToArray(), 512, cancellation.Token);
+
+        // With four inline references a frame cost 184 bytes on x64/ARM64.
+        // Leave headroom over 160 bytes for occasional worker bookkeeping.
+        foreach (long allocated in allocations)
+            Assert.InRange(allocated, 1, (rows - 2) * 176L);
+    }
+
+    [Fact]
     public void AnAlreadyInspectedChildDisablesProjection()
     {
         using var reader = XmlReader.Create(new StringReader("<doc><omitted/><row/></doc>"));

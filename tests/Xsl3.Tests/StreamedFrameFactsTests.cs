@@ -38,6 +38,33 @@ public class StreamedFrameFactsTests
     }
 
     [Fact]
+    public void NamespaceAndFactPublicationPreserveEachOtherAndSubsequentReplay()
+    {
+        using var reader = XmlReader.Create(new StringReader("<doc xmlns:p='urn:test'><p:item>value</p:item></doc>"));
+        using var document = new StreamedDocument(reader);
+        using var facts = new StreamedFrameFacts();
+        var view = (StreamedNavigator)document.CreateNavigator();
+        Assert.True(view.MoveToFirstChild());
+        var frame = view.PositionNode;
+        var copy = view.Clone();
+        var value = new object();
+
+        Parallel.Invoke(
+            () => Assert.Same(value, facts.Get(frame, () => value)),
+            () => Assert.Equal("urn:test", copy.GetNamespacesInScope(XmlNamespaceScope.All)["p"]));
+
+        var scope = frame.InScopeNamespaces;
+        Assert.NotNull(scope);
+        var replay = view.BufferSubtree();
+        Assert.True(replay.Replayable);
+        Assert.True(replay.MoveToFirstChild());
+        Assert.Equal("value", replay.Value);
+        Assert.Same(scope, frame.InScopeNamespaces);
+        Assert.True(facts.TryGet<object>(frame, out var recorded));
+        Assert.Same(value, recorded);
+    }
+
+    [Fact]
     public void AHeaderDoesNotKeepAnAbandonedScopeAlive()
     {
         using var reader = XmlReader.Create(new StringReader("<doc/>")); using var document = new StreamedDocument(reader);
