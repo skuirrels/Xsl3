@@ -38,9 +38,15 @@ internal sealed class StreamTee<T> : IDisposable where T : class
     private readonly ReaderPosition[] _positions;
     private readonly Reader[] _readers;
     private readonly int[]? _sourceWaiters;
+    // Projected pairs use a separate publication rendezvous. Consumers that
+    // exhaust their window register demand under the ring gate, then wait for
+    // a new generation without reacquiring that gate just to observe a wake.
+    private readonly object? _pairWaitGate;
+    private int _pairWaiting, _pairParked;
     private int _active, _highWaterMark, _waiting, _waitingForSpace, _producerThread;
     private long _first, _next, _publicationVersion;
-    private bool _producing, _productionRequested, _continuingEmptyBatch, _complete;
+    private bool _producing, _productionRequested, _continuingEmptyBatch;
+    private volatile bool _complete;
     private volatile bool _disposed;
     private ExceptionDispatchInfo? _fault;
 
@@ -75,7 +81,10 @@ internal sealed class StreamTee<T> : IDisposable where T : class
         _events = new T?[capacity];
         _staging = new T?[capacity];
         if (separateReaders && readers == 2 && productionCaller != null)
+        {
             _second = new T?[capacity];
+            _pairWaitGate = new();
+        }
         _remaining = _second == null ? new int[capacity] : Array.Empty<int>();
         _positions = new ReaderPosition[readers];
         _readers = new Reader[readers];
@@ -104,7 +113,7 @@ internal sealed class StreamTee<T> : IDisposable where T : class
         }
     }
     internal int HighWaterMark { get { lock (_gate) return _highWaterMark; } }
-    internal int WaitingReaders { get { lock (_gate) return _waiting; } }
+    internal int WaitingReaders { get { lock (_gate) return _waiting + Volatile.Read(ref _pairWaiting); } }
     internal int ActiveReaders => Volatile.Read(ref _active);
 
     internal sealed class Reader(StreamTee<T> owner, int index) : IDisposable
@@ -167,7 +176,7 @@ internal sealed class StreamTee<T> : IDisposable where T : class
 
     private void Wake()
     {
-        lock (_gate) Monitor.PulseAll(_gate);
+        lock (_gate) SignalPublication();
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -266,10 +275,14 @@ internal sealed class StreamTee<T> : IDisposable where T : class
 
     private T? Read(int reader, Predicate<T>? stop = null)
     {
+        if (stop == null && _pairWaitGate != null && !_productionCaller!.IsCurrentThread)
+            return ReadProjectedPair(reader);
         while (true)
         {
             if (stop == null && TryReadBuffered(reader, out T? buffered)) return buffered;
-            int available;
+            int available = 0;
+            bool waitPair = false;
+            long publication = 0;
             lock (_gate)
             {
                 _cancellation.ThrowIfCancellationRequested();
@@ -307,30 +320,125 @@ internal sealed class StreamTee<T> : IDisposable where T : class
                     throw new InvalidOperationException("A stream tee source cannot recursively request its own input");
                 if (_productionCaller != null && !_productionCaller.IsCurrentThread)
                 {
-                    if (!_productionRequested)
+                    if (_pairWaitGate == null)
                     {
-                        if (_second != null) ReleaseHead();
-                        _productionRequested = true;
-                        NotifyProduction();
+                        if (!_productionRequested)
+                        {
+                            _productionRequested = true;
+                            NotifyProduction();
+                        }
+                        _sourceWaiters![reader]++;
+                        try { WaitForPublication(reader); }
+                        finally { _sourceWaiters[reader]--; }
+                        continue;
                     }
-                    _sourceWaiters![reader]++;
-                    try { WaitForPublication(reader); }
-                    finally { _sourceWaiters[reader]--; }
-                    continue;
+                    // A generation captured while registering demand closes the
+                    // race between releasing the ring and entering the wait gate.
+                    Interlocked.Increment(ref _sourceWaiters![reader]);
+                    Interlocked.Increment(ref _pairWaiting);
+                    publication = _publicationVersion;
+                    NotifyProduction();
+                    waitPair = true;
                 }
-                if (_second != null) ReleaseHead();
-                if (_producing || _next - _first == _events.Length)
+                else
                 {
-                    WaitForPublication(reader, waitingForSpace: !_producing);
-                    continue;
+                    if (_second != null) ReleaseHead();
+                    if (_producing || _next - _first == _events.Length)
+                    {
+                        WaitForPublication(reader, waitingForSpace: !_producing);
+                        continue;
+                    }
+                    available = _events.Length - (int)(_next - _first);
+                    _producing = true;
+                    _producerThread = Environment.CurrentManagedThreadId;
                 }
-                available = _events.Length - (int)(_next - _first);
-                _producing = true;
-                _producerThread = Environment.CurrentManagedThreadId;
             }
 
+            if (waitPair)
+            {
+                try { WaitForPairPublication(publication); }
+                finally
+                {
+                    Interlocked.Decrement(ref _sourceWaiters![reader]);
+                    Interlocked.Decrement(ref _pairWaiting);
+                }
+                continue;
+            }
             Produce(available);
         }
+    }
+
+    // Only a projected pair has independent immutable lanes and caller-owned
+    // source production. Register demand before inspecting availability again;
+    // the caller checks actual live waiters rather than a sticky refill flag.
+    private T? ReadProjectedPair(int reader)
+    {
+        while (true)
+        {
+            if (TryReadBuffered(reader, out T? item)) return item;
+            if (_complete)
+            {
+                lock (_gate)
+                {
+                    // Completion may have published a final prefix since our
+                    // first read. Deliver that prefix before EOF or its fault.
+                    if (TryReadBuffered(reader, out item)) return item;
+                    if (Volatile.Read(ref _positions[reader].Value) < _next) continue;
+                    _fault?.Throw();
+                    return null;
+                }
+            }
+            long publication = Volatile.Read(ref _publicationVersion);
+            Interlocked.Increment(ref _sourceWaiters![reader]);
+            Interlocked.Increment(ref _pairWaiting);
+            try
+            {
+                _cancellation.ThrowIfCancellationRequested();
+                long position = Volatile.Read(ref _positions[reader].Value);
+                ObjectDisposedException.ThrowIf(_disposed || position < 0, this);
+                if (position < Volatile.Read(ref _next) || _complete
+                    || Volatile.Read(ref _publicationVersion) != publication) continue;
+                _productionCaller!.NotifyProduction();
+                WaitForPairPublication(publication);
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _sourceWaiters![reader]);
+                Interlocked.Decrement(ref _pairWaiting);
+            }
+        }
+    }
+
+    private void WaitForPairPublication(long publication)
+    {
+        if (ForkCaller.HasSpareProcessor(_readers.Length))
+        {
+            var spin = new ForkCaller.SpinBudget(Environment.TickCount64);
+            while (Volatile.Read(ref _publicationVersion) == publication && spin.Continue()) { }
+        }
+        if (Volatile.Read(ref _publicationVersion) != publication) return;
+        // The count and generation use full-fence atomics: a publisher either
+        // observes a parked waiter or the waiter observes the new generation.
+        // This gate never nests the ring gate in the opposite order.
+        lock (_pairWaitGate!)
+        {
+            Interlocked.Increment(ref _pairParked);
+            try
+            {
+                while (Volatile.Read(ref _publicationVersion) == publication)
+                    Monitor.Wait(_pairWaitGate!);
+            }
+            finally { Interlocked.Decrement(ref _pairParked); }
+        }
+    }
+
+    // Called with the ring gate held, after publication or a terminal transition.
+    private void SignalPublication()
+    {
+        Interlocked.Increment(ref _publicationVersion);
+        if (_pairWaitGate != null && Volatile.Read(ref _pairParked) != 0)
+            lock (_pairWaitGate) Monitor.PulseAll(_pairWaitGate);
+        if (_waiting != 0) Monitor.PulseAll(_gate);
     }
 
     private void WaitForPublication(int reader, bool waitingForSpace = false)
@@ -377,8 +485,13 @@ internal sealed class StreamTee<T> : IDisposable where T : class
         int available;
         lock (_gate)
         {
-            if (_second != null && _productionRequested) ReleaseHead();
-            if (!_productionRequested || _producing || _complete || _disposed || _active == 0
+            if (_second != null)
+            {
+                if (!HasLiveSourceWaiter()) return false;
+                ReleaseHead();
+            }
+            else if (!_productionRequested) return false;
+            if (_producing || _complete || _disposed || _active == 0
                 || _cancellation.IsCancellationRequested || _next - _first == _events.Length) return false;
             // An empty scan has not satisfied a waiting read. A detached
             // reader, however, cannot keep caller-owned source demand alive.
@@ -400,14 +513,15 @@ internal sealed class StreamTee<T> : IDisposable where T : class
     private bool HasLiveSourceWaiter()
     {
         for (int reader = 0; reader < _positions.Length; reader++)
-            if (_sourceWaiters![reader] != 0 && Volatile.Read(ref _positions[reader].Value) == _next) return true;
+            if (Volatile.Read(ref _sourceWaiters![reader]) != 0 && Volatile.Read(ref _positions[reader].Value) == _next) return true;
         return false;
     }
 
     // Only the pump's own synchronization signal runs here, never I/O or a prong callback.
     private void NotifyProduction()
     {
-        if (_productionRequested && !_producing && _next - _first < _events.Length)
+        if (!_producing && _next - _first < _events.Length
+            && (_second != null ? HasLiveSourceWaiter() : _productionRequested))
             _productionCaller?.NotifyProduction();
     }
 
@@ -420,8 +534,7 @@ internal sealed class StreamTee<T> : IDisposable where T : class
             if (_disposed || _active == 0) return;
             Publish(count);
             if (_second == null) Array.Clear(_staging, 0, count);
-            Volatile.Write(ref _publicationVersion, _publicationVersion + 1);
-            Monitor.PulseAll(_gate);
+            SignalPublication();
         }
     }
 
@@ -481,7 +594,8 @@ internal sealed class StreamTee<T> : IDisposable where T : class
             {
                 _producing = false;
                 _producerThread = 0;
-                _continuingEmptyBatch = _productionCaller != null && _productionRequested
+                _continuingEmptyBatch = _productionCaller != null
+                    && (_second != null ? HasLiveSourceWaiter() : _productionRequested)
                     && batch.Count == 0 && batch.Progress && !batch.Complete && batch.Fault == null
                     && fault == null && !_disposed && _active != 0;
                 _productionRequested = _continuingEmptyBatch;
@@ -502,8 +616,7 @@ internal sealed class StreamTee<T> : IDisposable where T : class
                 // reader to consume until a nonempty or terminal batch arrives.
                 if (!_continuingEmptyBatch)
                 {
-                    Volatile.Write(ref _publicationVersion, _publicationVersion + 1);
-                    Monitor.PulseAll(_gate);
+                    SignalPublication();
                 }
             }
         }
@@ -551,7 +664,7 @@ internal sealed class StreamTee<T> : IDisposable where T : class
             if (_second != null) Array.Clear(Events(reader));
             else for (; position < _next; position++) Release(reader, position);
             ReleaseHead();
-            Monitor.PulseAll(_gate);
+            SignalPublication();
         }
     }
 
@@ -567,7 +680,7 @@ internal sealed class StreamTee<T> : IDisposable where T : class
             Array.Clear(_remaining);
             _first = _next;
             Volatile.Write(ref _active, 0);
-            Monitor.PulseAll(_gate);
+            SignalPublication();
         }
         // Disposing a registration can wait for its callback, which also acquires the ring lock.
         _registration.Dispose();

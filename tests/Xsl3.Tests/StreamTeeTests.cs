@@ -532,9 +532,11 @@ public class StreamTeeTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void CallerOwnedEmptyScansKeepOnlyLiveReadDemand(bool detach)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void CallerOwnedEmptyScansKeepOnlyLiveReadDemand(bool detach, bool separate)
     {
         using var cancellation = new CancellationTokenSource(Deadline);
         using var caller = new ForkCaller(cancellation.Token);
@@ -544,7 +546,7 @@ public class StreamTeeTests
             if (++calls <= 2) return new(0, false, Progress: true);
             destination.Span[0] = new(1);
             return new(1, true);
-        }, 2, 1, cancellation.Token, productionCaller: caller);
+        }, 2, 1, cancellation.Token, productionCaller: caller, separateReaders: separate);
         using var reader = tee.GetReader(0);
         var errors = new ConcurrentQueue<Exception>();
         Thread worker = Start(() =>
@@ -571,6 +573,68 @@ public class StreamTeeTests
             }
             Join(worker);
             Assert.Empty(errors);
+        }
+        finally { cancellation.Cancel(); tee.Dispose(); Join(worker); }
+    }
+
+    [Theory]
+    [InlineData("cancel")]
+    [InlineData("detach")]
+    [InlineData("dispose")]
+    public void ProjectedWaitersWakeWithoutFurtherSourceProduction(string terminal)
+    {
+        using var cancellation = new CancellationTokenSource(Deadline);
+        using var caller = new ForkCaller(cancellation.Token);
+        int produced = 0;
+        using var tee = new StreamTee<Event>(destination =>
+        {
+            produced++;
+            destination.Span[0] = new(1);
+            return new(1, false);
+        }, 2, 4, cancellation.Token, productionCaller: caller, separateReaders: true);
+        var errors = new ConcurrentQueue<Exception>();
+        Thread worker = Start(() =>
+        {
+            if (terminal == "cancel")
+                Assert.Throws<OperationCanceledException>(() => tee.GetReader(0).Read());
+            else
+                Assert.Throws<ObjectDisposedException>(() => tee.GetReader(0).Read());
+        }, errors);
+        try
+        {
+            Blocked(tee);
+            if (terminal == "cancel") cancellation.Cancel();
+            else if (terminal == "detach") tee.GetReader(0).Dispose();
+            else tee.Dispose();
+            Join(worker);
+            Assert.Empty(errors);
+            Assert.Equal(0, produced);
+        }
+        finally { cancellation.Cancel(); tee.Dispose(); Join(worker); }
+    }
+
+    [Fact]
+    public void ProjectedDemandEndsWhenItsWaitingReaderDetaches()
+    {
+        using var cancellation = new CancellationTokenSource(Deadline);
+        using var caller = new ForkCaller(cancellation.Token);
+        int reads = 0;
+        using var tee = new StreamTee<Event>(destination =>
+        {
+            reads++;
+            destination.Span[0] = new(1);
+            return new(1, false);
+        }, 2, 4, cancellation.Token, productionCaller: caller, separateReaders: true);
+        var errors = new ConcurrentQueue<Exception>();
+        Thread worker = Start(() => Assert.Throws<ObjectDisposedException>(() => tee.GetReader(0).Read()), errors);
+        try
+        {
+            Blocked(tee);
+            tee.GetReader(0).Dispose();
+            Assert.False(tee.ProduceRequested());
+            Join(worker);
+            Assert.Empty(errors);
+            Assert.Equal(0, reads);
         }
         finally { cancellation.Cancel(); tee.Dispose(); Join(worker); }
     }

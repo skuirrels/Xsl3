@@ -24,7 +24,7 @@ internal sealed class ForkCaller : IDisposable
     private readonly int _thread = Environment.CurrentManagedThreadId;
     private readonly CancellationToken _cancellation;
     private readonly CancellationTokenRegistration _registration;
-    private int _workers, _initialWorkers;
+    private int _workers, _initialWorkers, _pumpParked;
     private long _wakeVersion;
     private bool _started, _closed;
 
@@ -68,7 +68,7 @@ internal sealed class ForkCaller : IDisposable
         {
             ObjectDisposedException.ThrowIf(_closed, this);
             _pending.Enqueue(work);
-            _wakeVersion++;
+            Interlocked.Increment(ref _wakeVersion);
             Monitor.PulseAll(_gate);
             if (HasSpareProcessor(_initialWorkers))
             {
@@ -99,7 +99,16 @@ internal sealed class ForkCaller : IDisposable
 
     // Source production runs outside this gate, as do user callbacks. A source can
     // therefore notify this pump while holding its own ring lock without a lock cycle.
-    internal void NotifyProduction() => Wake();
+    internal void NotifyProduction()
+    {
+        // Input demand does not enqueue callback work. Publish a generation
+        // without competing for the callback gate while the pump is running.
+        // A parked pump still needs the monitor pulse; its recheck after
+        // announcing parking closes the race with a lock-free notification.
+        Interlocked.Increment(ref _wakeVersion);
+        if (Volatile.Read(ref _pumpParked) != 0)
+            lock (_gate) Monitor.PulseAll(_gate);
+    }
 
     internal void Pump(Func<bool>? produce = null)
     {
@@ -112,7 +121,7 @@ internal sealed class ForkCaller : IDisposable
             {
                 _cancellation.ThrowIfCancellationRequested();
                 if (_closed || _workers == 0) return;
-                version = _wakeVersion;
+                version = Volatile.Read(ref _wakeVersion);
                 if (_pending.Count != 0)
                 {
                     work = _pending.Dequeue();
@@ -132,7 +141,7 @@ internal sealed class ForkCaller : IDisposable
                 {
                     // Production requests can arrive between checking the source and
                     // entering Wait. A pulse alone would lose that notification.
-                    if (version == _wakeVersion && _pending.Count == 0 && _workers != 0 && !_closed)
+                    if (version == Volatile.Read(ref _wakeVersion) && _pending.Count == 0 && _workers != 0 && !_closed)
                     {
                         _cancellation.ThrowIfCancellationRequested();
                         if (produce != null && HasSpareProcessor(_initialWorkers))
@@ -144,10 +153,16 @@ internal sealed class ForkCaller : IDisposable
                                 while (Volatile.Read(ref _wakeVersion) == version && !_cancellation.IsCancellationRequested && spin.Continue()) { }
                             }
                             finally { Monitor.Enter(_gate); }
-                            if (version != _wakeVersion || _pending.Count != 0 || _workers == 0 || _closed) continue;
+                            if (version != Volatile.Read(ref _wakeVersion) || _pending.Count != 0 || _workers == 0 || _closed) continue;
                             _cancellation.ThrowIfCancellationRequested();
                         }
-                        Monitor.Wait(_gate);
+                        Interlocked.Exchange(ref _pumpParked, 1);
+                        try
+                        {
+                            if (Volatile.Read(ref _wakeVersion) == version)
+                                Monitor.Wait(_gate);
+                        }
+                        finally { Interlocked.Exchange(ref _pumpParked, 0); }
                     }
                 }
                 continue;
@@ -161,8 +176,8 @@ internal sealed class ForkCaller : IDisposable
         }
     }
 
-    internal void WorkerDone() { lock (_gate) { _workers--; _wakeVersion++; Monitor.PulseAll(_gate); } }
-    private void Wake() { lock (_gate) { _wakeVersion++; Monitor.PulseAll(_gate); } }
+    internal void WorkerDone() { lock (_gate) { _workers--; Interlocked.Increment(ref _wakeVersion); Monitor.PulseAll(_gate); } }
+    private void Wake() { lock (_gate) { Interlocked.Increment(ref _wakeVersion); Monitor.PulseAll(_gate); } }
 
     internal static bool HasSpareProcessor(int prongs) => Environment.ProcessorCount > prongs + 1;
 
@@ -180,7 +195,7 @@ internal sealed class ForkCaller : IDisposable
 
     public void Dispose()
     {
-        lock (_gate) { _closed = true; _pending.Clear(); _wakeVersion++; Monitor.PulseAll(_gate); }
+        lock (_gate) { _closed = true; _pending.Clear(); Interlocked.Increment(ref _wakeVersion); Monitor.PulseAll(_gate); }
         _registration.Dispose();
     }
 }
