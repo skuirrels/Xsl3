@@ -82,10 +82,13 @@ public class ForkHeaderAtomizationTests
     }
 
     [Theory]
-    [InlineData(1)]
-    [InlineData(7)]
-    [InlineData(64)]
-    public void SchemaAttributeSnapshotsStayIndependentAfterBothViewsAdvance(int capacity)
+    [InlineData(1, false)]
+    [InlineData(7, false)]
+    [InlineData(64, false)]
+    [InlineData(1, true)]
+    [InlineData(7, true)]
+    [InlineData(64, true)]
+    public void SchemaAttributeSnapshotsStayIndependentAfterBothViewsAdvance(int capacity, bool preseedAttribute)
     {
         var schemas = new XmlSchemaSet();
         schemas.Add(null, XmlReader.Create(new StringReader("<xs:schema xmlns:xs='http://www.w3.org/2001/XMLSchema'><xs:element name='doc'><xs:complexType><xs:sequence><xs:element name='n'><xs:complexType><xs:attribute name='k' type='xs:integer'/></xs:complexType></xs:element></xs:sequence></xs:complexType></xs:element></xs:schema>")));
@@ -102,8 +105,10 @@ public class ForkHeaderAtomizationTests
 
         void Check(StreamedNavigator view, CancellationToken token, int index)
         {
+            string? name = preseedAttribute ? view.NameTable.Add(new string('k', 1)) : null;
             Assert.True(view.MoveToFirstChild()); Assert.True(view.MoveToFirstChild());
             var attribute = view.Clone(); Assert.True(attribute.MoveToAttribute("k", ""));
+            if (name != null) Assert.Same(name, attribute.LocalName);
             barrier.SignalAndWait(token); // Both event projections must exist before reading their metadata.
             snapshots[index] = Assert.IsType<XmlSchemaInfo>(attribute.SchemaInfo);
             Assert.Equal(XmlTypeCode.Integer, snapshots[index].SchemaType!.TypeCode);

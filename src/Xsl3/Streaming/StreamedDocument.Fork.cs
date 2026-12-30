@@ -131,7 +131,11 @@ internal sealed partial class StreamedDocument
                 ChildrenStarted = !boundary && Started, FirstChild = boundary ? -1 : FirstChild,
                 Consumed = Consumed, Skipped = Skipped, NoNext = NoNext,
             };
-            if (names != null) Atomize(node, names);
+            if (names != null)
+            {
+                Atomize(node, names);
+                return node;
+            }
             for (int i = 0; i < node.Attributes.Length; i++)
                 if (node.Attributes[i].Schema is { } info)
                 {
@@ -170,10 +174,11 @@ internal sealed partial class StreamedDocument
             {
                 Attribute a = attributes[i];
                 string local = names.Add(a.LocalName), uri = names.Add(a.Namespace), prefix = names.Add(a.Prefix);
-                if (ReferenceEquals(local, a.LocalName) && ReferenceEquals(uri, a.Namespace) && ReferenceEquals(prefix, a.Prefix)) continue;
-                // Published records are immutable; copy only when this view has different atoms.
+                if (a.Schema == null && ReferenceEquals(local, a.LocalName) && ReferenceEquals(uri, a.Namespace) && ReferenceEquals(prefix, a.Prefix)) continue;
+                // Published records are immutable; copy only for different atoms
+                // or a private PSVI snapshot. Combine both passes over the same header.
                 if (ReferenceEquals(node.Attributes, attributes)) node.Attributes = (Attribute[])attributes.Clone();
-                node.Attributes[i] = a with { LocalName = local, Namespace = uri, Prefix = prefix };
+                node.Attributes[i] = a with { LocalName = local, Namespace = uri, Prefix = prefix, Schema = Schema(a.Schema) };
             }
             Namespace[] namespaces = node.Namespaces;
             for (int i = 0; i < namespaces.Length; i++)
